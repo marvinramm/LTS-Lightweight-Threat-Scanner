@@ -15,8 +15,8 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
-const MAGIC: &[u8; 8] = b"LTSCACH1";
-const REC_LEN: usize = 8 + 8 + 8 + 1 + 32 + 16;
+const MAGIC: &[u8; 8] = b"LTSCACH2";
+const REC_LEN: usize = 8 + 8 + 8 + 1 + 32 + 16 + 8;
 /// Files below this size are not cached.
 pub const MIN_CACHED_SIZE: u64 = 128 * 1024;
 /// Upper bound so the cache does not grow forever (~80 MB on disk).
@@ -28,6 +28,8 @@ pub struct CacheEntry {
     pub mtime: i64,
     pub sha256: [u8; 32],
     pub md5: Option<[u8; 16]>,
+    /// Stamp of the YARA rule set the file was found clean with (0 = not checked).
+    pub yara: u64,
 }
 
 #[derive(Default)]
@@ -69,7 +71,8 @@ impl HashCache {
             let has_md5 = rec[24] & 1 == 1;
             let sha256: [u8; 32] = rec[25..57].try_into().unwrap();
             let md5: [u8; 16] = rec[57..73].try_into().unwrap();
-            map.insert(key, CacheEntry { size, mtime, sha256, md5: has_md5.then_some(md5) });
+            let yara = u64::from_le_bytes(rec[73..81].try_into().unwrap());
+            map.insert(key, CacheEntry { size, mtime, sha256, md5: has_md5.then_some(md5), yara });
         }
         Ok(HashCache { map })
     }
@@ -109,6 +112,7 @@ impl HashCache {
                 w.write_all(&[e.md5.is_some() as u8])?;
                 w.write_all(&e.sha256)?;
                 w.write_all(&e.md5.unwrap_or([0; 16]))?;
+                w.write_all(&e.yara.to_le_bytes())?;
             }
             w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
         }
@@ -126,9 +130,9 @@ mod tests {
         let p = d.path().join("hash.cache");
         let mut c = HashCache::new();
         let k = key_for(Path::new("/x/y.bin"));
-        let e = CacheEntry { size: 10, mtime: 99, sha256: [7; 32], md5: Some([1; 16]) };
+        let e = CacheEntry { size: 10, mtime: 99, sha256: [7; 32], md5: Some([1; 16]), yara: 42 };
         c.insert(k, e);
-        c.insert(1, CacheEntry { size: 1, mtime: 1, sha256: [2; 32], md5: None });
+        c.insert(1, CacheEntry { size: 1, mtime: 1, sha256: [2; 32], md5: None, yara: 0 });
         c.save(&p).unwrap();
 
         let c2 = HashCache::load(&p);

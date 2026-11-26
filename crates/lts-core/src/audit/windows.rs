@@ -37,7 +37,7 @@ fn string(root: &RegKey, path: &str, name: &str) -> Option<String> {
     open(root, path)?.get_value::<String, _>(name).ok()
 }
 
-pub fn checks(l: Lang, out: &mut Vec<Finding>) {
+pub fn checks(l: Lang, data_dir: &std::path::Path, out: &mut Vec<Finding>) {
     out.push(os_support(l));
     out.push(defender_realtime(l));
     out.push(firewall(l));
@@ -53,7 +53,10 @@ pub fn checks(l: Lang, out: &mut Vec<Finding>) {
     out.push(autorun(l));
     out.push(llmnr(l));
     out.push(winlogon(l));
-    out.extend(software::evaluate(l, &installed_software()));
+    let installed = installed_software();
+    out.extend(software::evaluate(l, &installed));
+    let kev = super::kev::load(&data_dir.join("feeds").join("kev.json"));
+    out.extend(super::kev::evaluate(l, &kev, &installed, super::kev::today_days()));
 }
 
 fn os_support(l: Lang) -> Finding {

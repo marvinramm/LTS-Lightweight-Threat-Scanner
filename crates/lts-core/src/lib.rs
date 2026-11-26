@@ -13,9 +13,11 @@
 pub mod audit;
 pub mod autostart;
 pub mod cache;
+pub mod clamav;
 pub mod config;
 pub mod db;
 pub mod heuristics;
+pub mod history;
 pub mod import;
 pub mod lang;
 pub mod paths;
@@ -26,6 +28,7 @@ pub mod scanner;
 #[cfg(feature = "update")]
 pub mod update;
 pub mod util;
+pub mod yara;
 
 pub use db::{DbInfo, SignatureDb};
 pub use lang::{Lang, LangPref};

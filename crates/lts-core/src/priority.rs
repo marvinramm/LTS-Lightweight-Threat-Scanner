@@ -23,10 +23,4 @@ pub fn enter_background_mode() {
         const IOPRIO_CLASS_SHIFT: libc::c_long = 13;
         libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, tid as libc::c_long, IOPRIO_CLASS_IDLE << IOPRIO_CLASS_SHIFT);
     }
-
-    #[cfg(target_os = "macos")]
-    // SAFETY: Sets the Darwin background class for the current thread only.
-    unsafe {
-        libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
-    }
 }

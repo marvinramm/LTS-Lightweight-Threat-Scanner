@@ -8,7 +8,7 @@ export default defineConfig({
   server: { port: 1420, strictPort: true, watch: { ignored: ['**/src-tauri/**'] } },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
   build: {
-    // WebView2 (Windows) / WebKit (macOS, Linux) are modern enough
+    // WebView2 (Windows) / WebKitGTK (Linux) / Android System WebView are modern enough
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome110' : 'safari15',
     sourcemap: false,
   },

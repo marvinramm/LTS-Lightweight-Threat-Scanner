@@ -3,34 +3,48 @@
 //! Resource principles:
 //! - Long-running tasks (scan, update, audit) run on their own threads, never on the UI thread.
 //! - Progress is already throttled to 4 events/s by the engine.
-//! - No background work at all while idle.
+//! - Closing the window destroys the WebView; in the tray only this small Rust
+//!   process keeps running (a few MB), and the UI is recreated on demand.
+
+mod background;
+mod window;
 
 use lts_core::audit::{self, AuditReport};
+use lts_core::autostart::AutostartEntry;
 use lts_core::config::Settings;
 use lts_core::quarantine::{Quarantine, QuarantineItem};
-use lts_core::scanner::{self, ScanControl, ScanEvent, ScanOptions, ScanProfile, ScanSummary};
+use lts_core::scanner::{self, Detection, ScanControl, ScanEvent, ScanOptions, ScanProfile, ScanProgress, ScanSummary};
 use lts_core::update::{self, UpdateConfig, UpdateEvent};
-use lts_core::{paths, DbInfo, SignatureDb};
+use lts_core::{paths, tr, DbInfo, Lang, SignatureDb};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
-use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_updater::UpdaterExt;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri_plugin_autostart::ManagerExt as _;
 
 const HISTORY_LEN: usize = 25;
-/// How often the running app looks for a new LTS release.
-const APP_UPDATE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+/// Command-line flag used by the autostart entry.
+pub const MINIMIZED_FLAG: &str = "--minimized";
 
-struct AppState {
+pub struct AppState {
     data_dir: PathBuf,
     db: RwLock<Arc<SignatureDb>>,
-    scan: Mutex<Option<Arc<ScanControl>>>,
+    scan: Mutex<Option<RunningScan>>,
     updating: AtomicBool,
     settings: Mutex<Settings>,
     last_audit: Mutex<Option<AuditReport>>,
-    app_update: Mutex<Option<AppUpdate>>,
+    app_update: Mutex<Option<background::AppUpdate>>,
     installing: AtomicBool,
+}
+
+/// A scan in progress – kept in the backend so a recreated window can catch up.
+struct RunningScan {
+    control: Arc<ScanControl>,
+    kind: ScanKind,
+    scheduled: bool,
+    progress: Option<ScanProgress>,
+    detections: Vec<Detection>,
 }
 
 impl AppState {
@@ -45,6 +59,12 @@ impl AppState {
     }
     fn is_scanning(&self) -> bool {
         self.scan.lock().map(|g| g.is_some()).unwrap_or(false)
+    }
+    fn settings(&self) -> Settings {
+        self.settings.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+    fn lang(&self) -> Lang {
+        self.settings().lang()
     }
 }
 
@@ -98,57 +118,91 @@ fn get_overview(state: State<'_, AppState>) -> Overview {
 
 // ───────────────────────────── Scan ─────────────────────────────
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum ScanKind {
+pub enum ScanKind {
     Quick,
     Full,
     Custom,
 }
 
-#[tauri::command]
-fn start_scan(
-    app: AppHandle,
-    state: State<'_, AppState>,
+#[derive(Serialize)]
+struct CurrentScan {
     kind: ScanKind,
-    paths: Option<Vec<PathBuf>>,
-    profile: Option<ScanProfile>,
-) -> CmdResult<()> {
+    scheduled: bool,
+    progress: Option<ScanProgress>,
+    detections: Vec<Detection>,
+}
+
+#[tauri::command]
+fn get_current_scan(state: State<'_, AppState>) -> Option<CurrentScan> {
+    let g = state.scan.lock().ok()?;
+    g.as_ref().map(|s| CurrentScan { kind: s.kind, scheduled: s.scheduled, progress: s.progress.clone(), detections: s.detections.clone() })
+}
+
+#[tauri::command]
+fn start_scan(app: AppHandle, kind: ScanKind, paths: Option<Vec<PathBuf>>, profile: Option<ScanProfile>) -> CmdResult<()> {
+    launch_scan(&app, kind, paths.unwrap_or_default(), profile, false)
+}
+
+/// Start a scan in the background (manual or scheduled).
+pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profile: Option<ScanProfile>, scheduled: bool) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    let l = state.lang();
+    let settings = state.settings();
     let mut slot = state.scan.lock().map_err(err)?;
     if slot.is_some() {
-        return Err("A scan is already running.".into());
+        return Err(tr!(l, "A scan is already running.", "Es läuft bereits ein Scan.").into());
     }
-    let roots = match kind {
+    let mut roots = match kind {
         ScanKind::Quick => paths::quick_scan_paths(),
         ScanKind::Full => paths::full_scan_roots(),
-        ScanKind::Custom => paths.unwrap_or_default(),
+        ScanKind::Custom => custom,
     };
     if roots.is_empty() {
-        return Err("No paths selected for scanning.".into());
+        return Err(tr!(l, "No paths selected for scanning.", "Keine Pfade zum Scannen ausgewählt.").into());
     }
-    let settings = state.settings.lock().map_err(err)?.clone();
+    if kind != ScanKind::Custom {
+        roots.extend(paths::deep_targets(settings.scan_processes, settings.scan_autostart));
+    }
     let mut opts = ScanOptions::new(roots);
     opts.profile = profile.unwrap_or(settings.profile);
     opts.heuristics = settings.heuristics;
+    opts.archives = settings.scan_archives;
     opts.max_file_size = settings.max_file_size_mb.saturating_mul(1024 * 1024);
     opts.excludes.extend(settings.excludes.iter().cloned());
     opts.cache_path = Some(state.data_dir.join("hash.cache"));
 
     let control = Arc::new(ScanControl::new());
-    *slot = Some(control.clone());
+    *slot = Some(RunningScan { control: control.clone(), kind, scheduled, progress: None, detections: Vec::new() });
     drop(slot);
     let db = state.db.read().map_err(err)?.clone();
+    let app = app.clone();
+    window::refresh_tray(&app);
 
     std::thread::Builder::new()
         .name("lts-scan".into())
         .spawn(move || {
             let emitter = app.clone();
-            let summary = scanner::scan(&opts, &db, &control, &move |ev| match ev {
-                ScanEvent::Progress(p) => {
-                    let _ = emitter.emit("scan-progress", p);
-                }
-                ScanEvent::Threat(d) => {
-                    let _ = emitter.emit("scan-threat", d);
+            let summary = scanner::scan(&opts, &db, &control, &move |ev| {
+                let state = emitter.state::<AppState>();
+                match ev {
+                    ScanEvent::Progress(p) => {
+                        if let Ok(mut g) = state.scan.lock() {
+                            if let Some(s) = g.as_mut() {
+                                s.progress = Some(p.clone());
+                            }
+                        }
+                        let _ = emitter.emit("scan-progress", p);
+                    }
+                    ScanEvent::Threat(d) => {
+                        if let Ok(mut g) = state.scan.lock() {
+                            if let Some(s) = g.as_mut() {
+                                s.detections.push(d.clone());
+                            }
+                        }
+                        let _ = emitter.emit("scan-threat", d);
+                    }
                 }
             });
             drop(db);
@@ -157,6 +211,8 @@ fn start_scan(
             if let Ok(mut g) = state.scan.lock() {
                 *g = None;
             }
+            background::notify_scan_result(&app, &summary, scheduled);
+            window::refresh_tray(&app);
             let _ = app.emit("scan-done", &summary);
         })
         .map_err(err)?;
@@ -166,13 +222,13 @@ fn start_scan(
 #[tauri::command]
 fn control_scan(state: State<'_, AppState>, action: String) -> CmdResult<()> {
     let g = state.scan.lock().map_err(err)?;
-    let Some(c) = g.as_ref() else { return Ok(()) };
+    let Some(s) = g.as_ref() else { return Ok(()) };
     match action.as_str() {
-        "pause" => c.pause(),
-        "resume" => c.resume(),
+        "pause" => s.control.pause(),
+        "resume" => s.control.resume(),
         "cancel" => {
-            c.resume();
-            c.cancel()
+            s.control.resume();
+            s.control.cancel()
         }
         _ => return Err("Unknown action".into()),
     }
@@ -203,7 +259,8 @@ fn save_history(p: &Path, s: &ScanSummary) {
 
 #[tauri::command]
 async fn run_audit(app: AppHandle) -> CmdResult<AuditReport> {
-    let report = tauri::async_runtime::spawn_blocking(audit::run).await.map_err(err)?;
+    let l = app.state::<AppState>().lang();
+    let report = tauri::async_runtime::spawn_blocking(move || audit::run(l)).await.map_err(err)?;
     let state = app.state::<AppState>();
     if let Ok(mut g) = state.last_audit.lock() {
         *g = Some(report.clone());
@@ -214,6 +271,27 @@ async fn run_audit(app: AppHandle) -> CmdResult<AuditReport> {
 #[tauri::command]
 fn get_last_audit(state: State<'_, AppState>) -> Option<AuditReport> {
     state.last_audit.lock().ok().and_then(|g| g.clone())
+}
+
+#[derive(Serialize)]
+struct AutostartView {
+    #[serde(flatten)]
+    entry: AutostartEntry,
+    suspicious: Vec<&'static str>,
+}
+
+#[tauri::command]
+async fn list_autostart() -> CmdResult<Vec<AutostartView>> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut v: Vec<AutostartView> = lts_core::autostart::entries()
+            .into_iter()
+            .map(|e| AutostartView { suspicious: lts_core::autostart::suspicious_reasons(&e.command), entry: e })
+            .collect();
+        v.sort_by(|a, b| b.suspicious.len().cmp(&a.suspicious.len()).then(a.entry.location.cmp(&b.entry.location)));
+        v
+    })
+    .await
+    .map_err(err)
 }
 
 // ───────────────────────────── Database ─────────────────────────────
@@ -227,13 +305,14 @@ struct UpdateDone {
 
 #[tauri::command]
 fn update_db(app: AppHandle, state: State<'_, AppState>, import: Option<PathBuf>) -> CmdResult<()> {
+    let l = state.lang();
     if state.is_scanning() {
-        return Err("The database cannot be updated while a scan is running.".into());
+        return Err(tr!(l, "The database cannot be updated while a scan is running.", "Während eines Scans kann die Datenbank nicht aktualisiert werden.").into());
     }
     if state.updating.swap(true, Ordering::SeqCst) {
-        return Err("An update is already running.".into());
+        return Err(tr!(l, "An update is already running.", "Die Aktualisierung läuft bereits.").into());
     }
-    let s = state.settings.lock().map_err(err)?.clone();
+    let s = state.settings();
     let cfg = UpdateConfig {
         data_dir: state.data_dir.clone(),
         abuse_ch_auth_key: s.abuse_ch_auth_key,
@@ -282,28 +361,10 @@ fn run_update(app: &AppHandle, cfg: &UpdateConfig, import: Option<&Path>) -> Res
     *guard = Arc::new(SignatureDb::open(path).map_err(err)?);
     drop(guard);
     if !replaced {
-        errors.push("The new database will be used after the next restart.".into());
+        let l = state.lang();
+        errors.push(tr!(l, "The new database will be used after the next restart.", "Die neue Datenbank wird nach dem nächsten Neustart verwendet.").into());
     }
     Ok(UpdateDone { info, errors, sources })
-}
-
-/// Update automatically on start if the database is missing or older than 24 h.
-fn maybe_auto_update(app: &AppHandle) {
-    let state = app.state::<AppState>();
-    let auto = state.settings.lock().map(|s| s.auto_update).unwrap_or(false);
-    let created = state.db.read().map(|d| d.info().created_unix).unwrap_or(0);
-    if !auto || lts_core::util::now_unix().saturating_sub(created) < 24 * 3600 {
-        return;
-    }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        // don't slow down the UI start-up
-        std::thread::sleep(std::time::Duration::from_secs(8));
-        let state = app.state::<AppState>();
-        if update_db(app.clone(), state, None).is_ok() {
-            let _ = app.emit("update-started", ());
-        }
-    });
 }
 
 // ───────────────────────────── Quarantine ─────────────────────────────
@@ -348,129 +409,28 @@ fn delete_quarantine(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     state.quarantine().delete(&id).map_err(err)
 }
 
-// ───────────────────────────── App updates ─────────────────────────────
-
-#[derive(Serialize, Clone)]
-struct AppUpdate {
-    version: String,
-    current_version: String,
-    notes: Option<String>,
-    date: Option<String>,
-}
-
-#[derive(Serialize, Clone)]
-struct AppUpdateProgress {
-    downloaded: u64,
-    total: Option<u64>,
-}
-
-/// Ask GitHub Releases (`latest.json`) whether a newer, signed version exists.
-async fn find_app_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
-    app.updater().map_err(err)?.check().await.map_err(err)
-}
-
-#[tauri::command]
-async fn check_app_update(app: AppHandle) -> CmdResult<Option<AppUpdate>> {
-    let found = find_app_update(&app).await?.map(|u| AppUpdate {
-        version: u.version.clone(),
-        current_version: u.current_version.clone(),
-        notes: u.body.clone(),
-        date: u.date.map(|d| d.to_string()),
-    });
-    let state = app.state::<AppState>();
-    *state.app_update.lock().map_err(err)? = found.clone();
-    if let Some(u) = &found {
-        let _ = app.emit("app-update-available", u);
-    }
-    Ok(found)
-}
-
-/// Download, verify (signature) and install the update, then restart.
-#[tauri::command]
-async fn install_app_update(app: AppHandle) -> CmdResult<()> {
-    let state = app.state::<AppState>();
-    if state.is_scanning() || state.updating.load(Ordering::Relaxed) {
-        return Err("Please wait until the running scan or database update has finished.".into());
-    }
-    if state.installing.swap(true, Ordering::SeqCst) {
-        return Err("The update is already being installed.".into());
-    }
-    let result = async {
-        let update = find_app_update(&app).await?.ok_or("No update available.")?;
-        let _ = app.emit("app-update-installing", &update.version);
-        let mut downloaded = 0u64;
-        let mut last_emit = 0u64;
-        let progress_app = app.clone();
-        update
-            .download_and_install(
-                move |chunk, total| {
-                    downloaded += chunk as u64;
-                    // at most ~every 512 KB, not per chunk
-                    if downloaded - last_emit >= 512 * 1024 || Some(downloaded) == total {
-                        last_emit = downloaded;
-                        let _ = progress_app.emit("app-update-progress", AppUpdateProgress { downloaded, total });
-                    }
-                },
-                || {},
-            )
-            .await
-            .map_err(err)
-    }
-    .await;
-    match result {
-        // On Windows the installer has already taken over and closes the app;
-        // on other platforms restart into the new version.
-        Ok(()) => app.restart(),
-        Err(e) => {
-            state.installing.store(false, Ordering::SeqCst);
-            let _ = app.emit("app-update-error", &e);
-            Err(e)
-        }
-    }
-}
-
-#[tauri::command]
-fn get_app_update(state: State<'_, AppState>) -> Option<AppUpdate> {
-    state.app_update.lock().ok().and_then(|g| g.clone())
-}
-
-/// Background check: shortly after start, then every few hours. Installs
-/// automatically if enabled – but never in the middle of a scan or DB update.
-fn spawn_app_update_loop(app: &AppHandle) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-        loop {
-            if let Ok(Some(_)) = check_app_update(app.clone()).await {
-                let auto = app.state::<AppState>().settings.lock().map(|s| s.auto_install_updates).unwrap_or(false);
-                if auto {
-                    // wait for a quiet moment
-                    loop {
-                        let state = app.state::<AppState>();
-                        if !state.is_scanning() && !state.updating.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                    }
-                    let _ = install_app_update(app.clone()).await;
-                }
-            }
-            tokio::time::sleep(APP_UPDATE_INTERVAL).await;
-        }
-    });
-}
-
 // ───────────────────────────── Settings ─────────────────────────────
 
 #[tauri::command]
-fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
-    Ok(state.settings.lock().map_err(err)?.clone())
+fn get_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Settings> {
+    let mut s = state.settings();
+    // the OS autostart entry is the source of truth
+    if let Ok(enabled) = app.autolaunch().is_enabled() {
+        s.start_with_system = enabled;
+    }
+    Ok(s)
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
+fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
+    let autolaunch = app.autolaunch();
+    if autolaunch.is_enabled().unwrap_or(false) != settings.start_with_system {
+        let res = if settings.start_with_system { autolaunch.enable() } else { autolaunch.disable() };
+        res.map_err(err)?;
+    }
     settings.save(&state.data_dir).map_err(err)?;
     *state.settings.lock().map_err(err)? = settings;
+    window::refresh_tray(&app);
     Ok(())
 }
 
@@ -484,15 +444,39 @@ fn get_paths(state: State<'_, AppState>) -> serde_json::Value {
     })
 }
 
+/// Maybe update the signature database on start (missing or older than 24 h).
+fn maybe_auto_update(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let auto = state.settings().auto_update;
+    let created = state.db.read().map(|d| d.info().created_unix).unwrap_or(0);
+    if !auto || lts_core::util::now_unix().saturating_sub(created) < 24 * 3600 {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // don't slow down the start-up
+        std::thread::sleep(std::time::Duration::from_secs(8));
+        let state = app.state::<AppState>();
+        if update_db(app.clone(), state, None).is_ok() {
+            let _ = app.emit("update-started", ());
+        }
+    });
+}
+
 pub fn run() {
     let data_dir = paths::data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
     let settings = Settings::load(&data_dir);
     let db = open_db(&update::db_path(&data_dir));
+    let start_minimized = std::env::args().any(|a| a == MINIMIZED_FLAG);
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        // must be first: a second launch just shows the running instance
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::show(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![MINIMIZED_FLAG])))
         .manage(AppState {
             data_dir,
             db: RwLock::new(Arc::new(db)),
@@ -503,18 +487,25 @@ pub fn run() {
             app_update: Mutex::new(None),
             installing: AtomicBool::new(false),
         })
-        .setup(|app| {
+        .setup(move |app| {
+            window::create_tray(app.handle())?;
+            if !start_minimized {
+                window::show(app.handle());
+            }
             maybe_auto_update(app.handle());
-            spawn_app_update_loop(app.handle());
+            background::spawn_app_update_loop(app.handle());
+            background::spawn_scheduler(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_overview,
             start_scan,
             control_scan,
+            get_current_scan,
             get_history,
             run_audit,
             get_last_audit,
+            list_autostart,
             update_db,
             quarantine_files,
             list_quarantine,
@@ -523,10 +514,20 @@ pub fn run() {
             get_settings,
             save_settings,
             get_paths,
-            check_app_update,
-            install_app_update,
-            get_app_update,
+            background::check_app_update,
+            background::install_app_update,
+            background::get_app_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while starting LTS");
+        .build(tauri::generate_context!())
+        .expect("error while building LTS");
+
+    app.run(|app, event| {
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            // The last window was closed (code = None): keep running in the tray.
+            // An explicit "Quit" from the tray menu passes an exit code.
+            if code.is_none() && app.state::<AppState>().settings().close_to_tray {
+                api.prevent_exit();
+            }
+        }
+    });
 }

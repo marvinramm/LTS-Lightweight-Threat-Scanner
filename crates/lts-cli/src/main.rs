@@ -43,9 +43,23 @@ enum Cmd {
         /// Don't use the hash cache
         #[arg(long)]
         no_cache: bool,
+        /// Deep scan: same as --archives --processes --autostart
+        #[arg(long)]
+        deep: bool,
+        /// Look inside ZIP-based archives (zip, jar, apk, docx, …)
+        #[arg(long)]
+        archives: bool,
+        /// Also check the executables of running programs
+        #[arg(long)]
+        processes: bool,
+        /// Also check programs that start automatically (autostart, services, tasks, cron)
+        #[arg(long)]
+        autostart: bool,
     },
     /// Check the system for vulnerabilities and insecure settings
     Audit,
+    /// List programs that start automatically (autostart, services, tasks, cron)
+    Autostart,
     /// Update the signature databases
     Update {
         /// Force downloading the full MalwareBazaar export
@@ -138,11 +152,23 @@ fn main() -> ExitCode {
     let data = paths::data_dir();
     let settings = Settings::load(&data);
     let res = match cli.cmd {
-        Cmd::Scan { paths: p, full, profile, threads, quarantine, no_cache } => {
-            let args = ScanArgs { paths: p, full, profile, threads, quarantine, no_cache, json: cli.json };
+        Cmd::Scan { paths: p, full, profile, threads, quarantine, no_cache, deep, archives, processes, autostart } => {
+            let args = ScanArgs {
+                paths: p,
+                full,
+                profile,
+                threads,
+                quarantine,
+                no_cache,
+                json: cli.json,
+                archives: deep || archives,
+                processes: deep || processes,
+                autostart: deep || autostart,
+            };
             cmd_scan(&data, &settings, args)
         }
-        Cmd::Audit => cmd_audit(cli.json),
+        Cmd::Audit => cmd_audit(settings.lang(), cli.json),
+        Cmd::Autostart => cmd_autostart(cli.json),
         Cmd::Update { full } => cmd_update(&data, &settings, full, cli.json),
         Cmd::Db { cmd } => cmd_db(&data, cmd, cli.json),
         Cmd::Quarantine { cmd } => cmd_quarantine(&data, cmd, cli.json),
@@ -178,6 +204,9 @@ struct ScanArgs {
     quarantine: bool,
     no_cache: bool,
     json: bool,
+    archives: bool,
+    processes: bool,
+    autostart: bool,
 }
 
 fn cmd_scan(data: &Path, s: &Settings, a: ScanArgs) -> Res {
@@ -188,7 +217,10 @@ fn cmd_scan(data: &Path, s: &Settings, a: ScanArgs) -> Res {
     } else {
         a.paths
     };
+    let mut roots = roots;
+    roots.extend(paths::deep_targets(a.processes, a.autostart));
     let mut o = ScanOptions::new(roots);
+    o.archives = a.archives;
     o.profile = a.profile.map(Into::into).unwrap_or(s.profile);
     o.threads = a.threads;
     o.heuristics = s.heuristics;
@@ -241,7 +273,8 @@ fn cmd_scan(data: &Path, s: &Settings, a: ScanArgs) -> Res {
                 DetectionKind::Heuristic => "SUSPICIOUS",
                 DetectionKind::Test => "TEST",
             };
-            eprintln!("{clear}[{tag}] {} → {}", d.path.display(), d.name);
+            let inner = d.archive_entry.as_deref().map(|e| format!(" ▸ {e}")).unwrap_or_default();
+            eprintln!("{clear}[{tag}] {}{inner} → {}", d.path.display(), d.name);
         }
         _ => {}
     });
@@ -281,8 +314,26 @@ fn cmd_scan(data: &Path, s: &Settings, a: ScanArgs) -> Res {
     Ok(if summary.detections.iter().any(|d| d.kind == DetectionKind::Signature) { ExitCode::from(1) } else { ExitCode::SUCCESS })
 }
 
-fn cmd_audit(json: bool) -> Res {
-    let r = audit::run();
+fn cmd_autostart(json: bool) -> Res {
+    let entries = lts_core::autostart::entries();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&entries)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    for e in &entries {
+        let flags = lts_core::autostart::suspicious_reasons(&e.command);
+        let mark = if flags.is_empty() { " " } else { "!" };
+        println!("{mark} {:<28} {}  [{}]", e.name, e.command, e.location);
+        if !flags.is_empty() {
+            println!("    suspicious: {}", flags.join(", "));
+        }
+    }
+    println!("{} entries", entries.len());
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_audit(lang: lts_core::Lang, json: bool) -> Res {
+    let r = audit::run(lang);
     if json {
         println!("{}", serde_json::to_string_pretty(&r)?);
         return Ok(ExitCode::SUCCESS);

@@ -3,58 +3,68 @@
   import ScoreRing from '../components/ScoreRing.svelte';
   import { app, go, runAudit, startScan, updateDb } from '../lib/store.svelte';
   import { ago, bytes, num } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
 
   const o = $derived(app.overview);
   const sigs = $derived(o ? o.db.sha256_count + o.db.md5_count : 0);
   const lastThreats = $derived(o?.last_scan?.detections.filter((d) => d.kind === 'signature').length ?? 0);
 
   const status = $derived.by(() => {
-    if (!o) return { tone: 'neutral', title: 'Loading …', text: '' };
+    if (!o) return { tone: 'neutral', title: t('Loading …'), text: '' };
     if (lastThreats > 0)
-      return { tone: 'danger', title: 'Threats found', text: `The last scan found ${lastThreats} malicious file(s). Review the detections and move them to quarantine.` };
+      return {
+        tone: 'danger',
+        title: t('Threats found'),
+        text: t('The last scan found {n} malicious file(s). Review the detections and move them to quarantine.', { n: lastThreats }),
+      };
     if (sigs === 0)
-      return { tone: 'warn', title: 'Signature database missing', text: 'Without an up-to-date database LTS only detects test files and masquerading tricks. Download the latest malware signatures now.' };
+      return {
+        tone: 'warn',
+        title: t('Signature database missing'),
+        text: t('Without an up-to-date database LTS only detects test files and masquerading tricks. Download the latest malware signatures now.'),
+      };
     if (o.audit_score == null)
-      return { tone: 'neutral', title: 'Not checked yet', text: 'Run a vulnerability check to find insecure settings and outdated software.' };
+      return { tone: 'neutral', title: t('Not checked yet'), text: t('Run a vulnerability check to find insecure settings and outdated software.') };
     if (o.audit_score < 60)
-      return { tone: 'danger', title: 'Action required', text: `${o.audit_issues} vulnerabilities and improvements found.` };
+      return { tone: 'danger', title: t('Action required'), text: t('{n} vulnerabilities and improvements found.', { n: o.audit_issues ?? 0 }) };
     if (o.audit_score < 85)
-      return { tone: 'warn', title: 'Good, but could be better', text: `${o.audit_issues} item(s) can make your system even more secure.` };
-    return { tone: 'ok', title: 'Your system is well protected', text: 'No acute problems found. Scan regularly and keep the database up to date.' };
+      return { tone: 'warn', title: t('Good, but could be better'), text: t('{n} item(s) can make your system even more secure.', { n: o.audit_issues ?? 0 }) };
+    return { tone: 'ok', title: t('Your system is well protected'), text: t('No acute problems found. Scan regularly and keep the database up to date.') };
   });
+  const badge = $derived(
+    status.tone === 'ok' ? t('Protected') : status.tone === 'warn' ? t('Notice') : status.tone === 'danger' ? t('Attention') : t('Status'),
+  );
 </script>
 
 <header class="head">
   <div>
-    <h1>Overview</h1>
+    <h1>{t('Overview')}</h1>
     <p class="muted">{o?.platform ?? ''}</p>
   </div>
 </header>
 
 <section class="card hero tone-{status.tone}">
-  <ScoreRing score={o?.audit_score ?? null} />
+  <ScoreRing score={o?.audit_score ?? null} label={t('Security score')} />
   <div class="hero-text">
-    <span class="chip {status.tone === 'neutral' ? 'neutral' : status.tone}">
-      {status.tone === 'ok' ? 'Protected' : status.tone === 'warn' ? 'Notice' : status.tone === 'danger' ? 'Attention' : 'Status'}
-    </span>
+    <span class="chip {status.tone === 'neutral' ? 'neutral' : status.tone}">{badge}</span>
     <h2 class="title">{status.title}</h2>
     <p class="muted">{status.text}</p>
     <div class="row actions">
       {#if sigs === 0}
         <button class="btn primary lg" onclick={() => updateDb()} disabled={app.update.running}>
-          <Icon name="download" /> Download database
+          <Icon name="download" /> {t('Download database')}
         </button>
       {:else if lastThreats > 0}
-        <button class="btn primary lg" onclick={() => go('scan')}><Icon name="alert" /> View detections</button>
+        <button class="btn primary lg" onclick={() => go('scan')}><Icon name="alert" /> {t('View detections')}</button>
       {:else}
         <button class="btn primary lg" onclick={() => startScan('quick')} disabled={app.scan.running}>
-          <Icon name="play" /> Quick scan
+          <Icon name="play" /> {t('Quick scan')}
         </button>
       {/if}
       <button class="btn lg" onclick={() => { go('audit'); runAudit(); }} disabled={app.audit.running}>
-        <Icon name="audit" /> Check vulnerabilities
+        <Icon name="audit" /> {t('Check vulnerabilities')}
       </button>
-      <button class="btn ghost lg" onclick={() => startScan('full')} disabled={app.scan.running}>Full scan</button>
+      <button class="btn ghost lg" onclick={() => startScan('full')} disabled={app.scan.running}>{t('Full scan')}</button>
     </div>
   </div>
 </section>
@@ -62,42 +72,43 @@
 <section class="grid-4 stagger">
   <button class="card stat" style="--i:0" onclick={() => go('scan')}>
     <span class="ico"><Icon name="scan" /></span>
-    <span class="k">Last scan</span>
-    <strong>{o?.last_scan ? ago(o.last_scan.started_unix) : 'Never'}</strong>
+    <span class="k">{t('Last scan')}</span>
+    <strong>{o?.last_scan ? ago(o.last_scan.started_unix) : t('Never')}</strong>
     <span class="faint small">
       {#if o?.last_scan}
-        {num(o.last_scan.files_scanned)} files · {o.last_scan.detections.length} detection(s)
+        {t('{files} files · {n} detection(s)', { files: num(o.last_scan.files_scanned), n: o.last_scan.detections.length })}
       {:else}
-        Run your first scan
+        {t('Run your first scan')}
       {/if}
     </span>
   </button>
   <button class="card stat" style="--i:1" onclick={() => go('database')}>
     <span class="ico"><Icon name="database" /></span>
-    <span class="k">Signatures</span>
+    <span class="k">{t('Signatures')}</span>
     <strong>{num(sigs)}</strong>
-    <span class="faint small">{sigs ? `Updated ${ago(o?.db.created_unix ?? 0)} · ${bytes(o?.db.file_size ?? 0)}` : 'Not loaded'}</span>
+    <span class="faint small">
+      {sigs ? t('Updated {ago} · {size}', { ago: ago(o?.db.created_unix ?? 0), size: bytes(o?.db.file_size ?? 0) }) : t('Not loaded')}
+    </span>
   </button>
   <button class="card stat" style="--i:2" onclick={() => go('audit')}>
     <span class="ico"><Icon name="audit" /></span>
-    <span class="k">Vulnerabilities</span>
+    <span class="k">{t('Vulnerabilities')}</span>
     <strong>{o?.audit_issues ?? '–'}</strong>
-    <span class="faint small">{o?.audit_score != null ? `Security score ${o.audit_score}/100` : 'Not checked yet'}</span>
+    <span class="faint small">{o?.audit_score != null ? t('Security score {n}/100', { n: o.audit_score }) : t('Not checked yet')}</span>
   </button>
   <button class="card stat" style="--i:3" onclick={() => go('quarantine')}>
     <span class="ico"><Icon name="quarantine" /></span>
-    <span class="k">Quarantine</span>
+    <span class="k">{t('Quarantine')}</span>
     <strong>{o?.quarantine_count ?? 0}</strong>
-    <span class="faint small">safely isolated files</span>
+    <span class="faint small">{t('safely isolated files')}</span>
   </button>
 </section>
 
 <section class="card tip enter">
   <Icon name="info" />
   <p class="muted small">
-    <strong>LTS complements your antivirus instead of replacing it.</strong> Keep Microsoft Defender (or another
-    real-time protection) enabled. LTS is a lightweight second-opinion scanner with its own threat-intelligence feeds
-    and shows you vulnerabilities that antivirus products don't report.
+    <strong>{t('LTS complements your antivirus instead of replacing it.')}</strong>
+    {t("Keep Microsoft Defender (or another real-time protection) enabled. LTS is a lightweight second-opinion scanner with its own threat-intelligence feeds and shows you vulnerabilities that antivirus products don't report.")}
   </p>
 </section>
 

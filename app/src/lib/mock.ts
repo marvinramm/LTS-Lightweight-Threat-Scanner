@@ -9,7 +9,9 @@ const now = () => Math.floor(Date.now() / 1000);
 
 let settings: Settings = {
   profile: 'balanced', max_file_size_mb: 512, heuristics: true, excludes: [], abuse_ch_auth_key: null,
-  clamav_mirror: null, auto_update: true, animations: true, auto_install_updates: true,
+  clamav_mirror: null, auto_update: true, animations: true, auto_install_updates: true, language: 'auto',
+  scan_archives: true, scan_processes: true, scan_autostart: true, start_with_system: true, close_to_tray: true,
+  notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 },
 };
 let audit: AuditReport | null = null;
 let lastScan: ScanSummary | null = null;
@@ -21,8 +23,8 @@ let quarantine: QuarantineItem[] = [
 ];
 
 const detections: Detection[] = [
-  { path: 'C:\\Users\\Max\\Downloads\\Invoice_2026-11.pdf.exe', name: 'Heuristic.Masquerade.DoubleExtension', kind: 'heuristic', sha256: null, size: 812_032, reason: 'Executable disguised as a document using a double file extension' },
-  { path: 'C:\\Users\\Max\\AppData\\Local\\Temp\\upd4721\\svchost32.exe', name: 'Malware (MalwareBazaar)', kind: 'signature', sha256: 'c0ffee', size: 1_204_224, reason: null },
+  { path: 'C:\\Users\\Max\\Downloads\\Invoice_2026-11.pdf.exe', name: 'Heuristic.Masquerade.DoubleExtension', kind: 'heuristic', sha256: null, size: 812_032, reason: 'Executable disguised as a document using a double file extension', archive_entry: null },
+  { path: 'C:\\Users\\Max\\Downloads\\Lieferschein.zip', name: 'AgentTesla (MalwareBazaar)', kind: 'signature', sha256: 'c0ffee', size: 1_204_224, reason: null, archive_entry: 'Lieferschein_0412.exe' },
 ];
 
 function auditReport(): AuditReport {
@@ -49,7 +51,7 @@ function runScan(kind: string) {
   scanning = true; paused = false; cancelled = false;
   const start = Date.now();
   const target = kind === 'quick' ? 9_400 : 412_000;
-  const p = { files_discovered: 0, files_scanned: 0, files_from_cache: 0, files_skipped: 0, bytes_read: 0, threats: 0, elapsed_ms: 0, walking_done: false, paused: false, current_path: '' };
+  const p = { archive_entries: 0, files_discovered: 0, files_scanned: 0, files_from_cache: 0, files_skipped: 0, bytes_read: 0, threats: 0, elapsed_ms: 0, walking_done: false, paused: false, current_path: '' };
   const paths = ['C:\\Users\\Max\\Downloads\\setup_tools_v3.msi', 'C:\\Users\\Max\\AppData\\Local\\Temp\\tmp81F2.tmp', 'C:\\Program Files\\Mozilla Firefox\\xul.dll', 'C:\\Users\\Max\\Desktop\\Project\\report.docx'];
   let tick = 0;
   const t = setInterval(() => {
@@ -60,6 +62,7 @@ function runScan(kind: string) {
     p.walking_done = p.files_discovered >= target;
     p.files_scanned = Math.min(p.files_discovered, p.files_scanned + 1300);
     p.files_from_cache = Math.floor(p.files_scanned * 0.62);
+    p.archive_entries = Math.floor(p.files_scanned * 0.05);
     p.bytes_read += 96 * 1024 * 1024;
     p.current_path = paths[tick % paths.length];
     if (tick === 6 || tick === 11) { emit('scan-threat', detections[tick === 6 ? 0 : 1]); p.threats++; }
@@ -67,7 +70,7 @@ function runScan(kind: string) {
     if (cancelled || (p.walking_done && p.files_scanned >= target)) {
       clearInterval(t);
       scanning = false;
-      lastScan = { started_unix: Math.floor(start / 1000), duration_ms: p.elapsed_ms, roots: ['C:\\'], profile: settings.profile, threads: 4, files_scanned: p.files_scanned, files_from_cache: p.files_from_cache, files_skipped: 12, bytes_read: p.bytes_read, detections: detections.slice(0, p.threats), cancelled };
+      lastScan = { started_unix: Math.floor(start / 1000), duration_ms: p.elapsed_ms, roots: ['C:\\'], profile: settings.profile, threads: 4, files_scanned: p.files_scanned, files_from_cache: p.files_from_cache, files_skipped: 12, bytes_read: p.bytes_read, archive_entries: p.archive_entries, detections: detections.slice(0, p.threats), cancelled };
       emit('scan-done', lastScan);
     }
   }, 250);
@@ -97,6 +100,12 @@ export function installMock() {
         case 'restore_quarantine': { const it = quarantine.find((q) => q.id === args.id); quarantine = quarantine.filter((q) => q.id !== args.id); return r(it?.original_path); }
         case 'delete_quarantine': quarantine = quarantine.filter((q) => q.id !== args.id); return r(undefined);
         case 'get_app_update': return r(null);
+        case 'get_current_scan': return r(null);
+        case 'list_autostart': return r([
+          { location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', name: 'WinUpdateHelper', command: 'powershell.exe -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBi', files: [], suspicious: ['encoded-powershell', 'hidden-window'] },
+          { location: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run', name: 'SecurityHealth', command: '%windir%\\system32\\SecurityHealthSystray.exe', files: [], suspicious: [] },
+          { location: 'Task Scheduler', name: 'OneDrive Standalone Update Task', command: '"C:\\Users\\Max\\AppData\\Local\\Microsoft\\OneDrive\\OneDriveStandaloneUpdater.exe"', files: [], suspicious: [] },
+        ]);
         case 'check_app_update': {
           const u = { version: '0.2.0', current_version: '0.1.0', notes: 'YARA rules and scheduled scans', date: null };
           setTimeout(() => emit('app-update-available', u), 0);

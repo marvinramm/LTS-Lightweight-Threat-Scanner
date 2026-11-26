@@ -35,6 +35,8 @@ export LTS_DATA_DIR=/mnt/user/appdata/lts/data
 ./lts update                                    # MalwareBazaar (~1 M signatures)
 ./lts scan /mnt/user/downloads /mnt/user/isos   # scan specific shares
 ./lts scan /mnt/user --profile eco              # or everything
+./lts scan /mnt/user/downloads --archives        # also look inside ZIP/JAR/APK files
+./lts autostart                                 # what starts automatically (cron, systemd)
 ./lts audit                                     # hardening check of the host
 ```
 

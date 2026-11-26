@@ -11,13 +11,16 @@
 //! - [`update`]: updates the databases from public threat-intel feeds
 
 pub mod audit;
+pub mod autostart;
 pub mod cache;
 pub mod config;
 pub mod db;
 pub mod heuristics;
 pub mod import;
+pub mod lang;
 pub mod paths;
 pub mod priority;
+pub mod processes;
 pub mod quarantine;
 pub mod scanner;
 #[cfg(feature = "update")]
@@ -25,6 +28,7 @@ pub mod update;
 pub mod util;
 
 pub use db::{DbInfo, SignatureDb};
+pub use lang::{Lang, LangPref};
 pub use scanner::{Detection, DetectionKind, ScanControl, ScanEvent, ScanOptions, ScanProfile, ScanProgress, ScanSummary};
 
 /// Engine version (from Cargo.toml).

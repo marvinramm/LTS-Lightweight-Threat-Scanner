@@ -117,3 +117,18 @@ pub fn is_skipped_file_name(name: &str) -> bool {
         false
     }
 }
+
+/// Extra scan targets for the deep scan: executables of running programs and
+/// files started automatically (autostart, services, scheduled tasks).
+pub fn deep_targets(processes: bool, autostart: bool) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if processes {
+        v.extend(crate::processes::running_executables());
+    }
+    if autostart {
+        v.extend(crate::autostart::files());
+    }
+    v.sort();
+    v.dedup();
+    v
+}

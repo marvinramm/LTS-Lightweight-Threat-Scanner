@@ -81,6 +81,8 @@ pub fn download_feeds(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> Vec
         return errors;
     }
     let agent = ureq::AgentBuilder::new()
+        // honour HTTPS_PROXY / HTTP_PROXY (corporate networks)
+        .try_proxy_from_env(true)
         .user_agent(USER_AGENT)
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(60))

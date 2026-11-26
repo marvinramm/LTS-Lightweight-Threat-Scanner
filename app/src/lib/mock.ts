@@ -9,7 +9,7 @@ const now = () => Math.floor(Date.now() / 1000);
 
 let settings: Settings = {
   profile: 'balanced', max_file_size_mb: 512, heuristics: true, excludes: [], abuse_ch_auth_key: null,
-  clamav_mirror: null, auto_update: true, animations: true,
+  clamav_mirror: null, auto_update: true, animations: true, auto_install_updates: true,
 };
 let audit: AuditReport | null = null;
 let lastScan: ScanSummary | null = null;
@@ -96,6 +96,16 @@ export function installMock() {
         case 'quarantine_files': return r({ moved: args.items.map((i: any) => ({ id: 'x' + Math.random(), original_path: i.path, detection: i.name, quarantined_unix: now(), size: 1, sha256: '0'.repeat(64) })), failed: [] });
         case 'restore_quarantine': { const it = quarantine.find((q) => q.id === args.id); quarantine = quarantine.filter((q) => q.id !== args.id); return r(it?.original_path); }
         case 'delete_quarantine': quarantine = quarantine.filter((q) => q.id !== args.id); return r(undefined);
+        case 'get_app_update': return r(null);
+        case 'check_app_update': {
+          const u = { version: '0.2.0', current_version: '0.1.0', notes: 'YARA rules and scheduled scans', date: null };
+          setTimeout(() => emit('app-update-available', u), 0);
+          return r(u);
+        }
+        case 'install_app_update':
+          emit('app-update-installing', '0.2.0');
+          [1, 2, 3, 4].forEach((i) => setTimeout(() => emit('app-update-progress', { downloaded: i * 2_000_000, total: 8_000_000 }), i * 500));
+          return r(undefined);
         case 'get_paths': return r({ data_dir: 'C:\\Users\\Max\\AppData\\Local\\LTS', feeds_dir: 'C:\\Users\\Max\\AppData\\Local\\LTS\\feeds', quick_scan: [], full_scan: ['C:\\'] });
         case 'update_db':
           setTimeout(() => emit('update-progress', { phase: 'download', source: 'MalwareBazaar (48 h)', bytes: 1_400_000 }), 300);

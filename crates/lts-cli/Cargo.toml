@@ -16,3 +16,5 @@ lts-core.workspace = true
 serde_json.workspace = true
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
+sha2 = "0.10"
+ureq = { version = "2", features = ["native-certs"] }

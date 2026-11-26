@@ -23,6 +23,8 @@ pub struct Settings {
     pub auto_update: bool,
     /// UI animations (additionally suppressed by the OS "reduce motion" setting).
     pub animations: bool,
+    /// Desktop app: install new LTS releases automatically.
+    pub auto_install_updates: bool,
 }
 
 impl Default for Settings {
@@ -36,6 +38,7 @@ impl Default for Settings {
             clamav_mirror: None,
             auto_update: true,
             animations: true,
+            auto_install_updates: true,
         }
     }
 }

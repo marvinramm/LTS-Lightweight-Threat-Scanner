@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './lib/Icon.svelte';
-  import { app, go, init, type View } from './lib/store.svelte';
+  import { app, go, init, installAppUpdate, type View } from './lib/store.svelte';
   import { ago } from './lib/format';
   import logo from './assets/logo.svg';
   import Dashboard from './views/Dashboard.svelte';
@@ -76,6 +76,28 @@
   </aside>
 
   <main class="scroll">
+    {#if app.appUpdate.available}
+      {@const u = app.appUpdate}
+      <div class="update-banner enter">
+        <Icon name="download" size={18} />
+        <span>
+          {#if u.installing}
+            Installing LTS {u.available?.version} …
+            {#if u.progress?.total}{Math.round((u.progress.downloaded / u.progress.total) * 100)} %{/if}
+          {:else}
+            <strong>LTS {u.available?.version}</strong> is available (installed: {u.available?.current_version}).
+          {/if}
+        </span>
+        <span class="spacer"></span>
+        {#if u.installing}
+          <span class="spinner"></span>
+        {:else}
+          <button class="btn sm primary" onclick={installAppUpdate} disabled={app.scan.running || app.update.running}>
+            Install & restart
+          </button>
+        {/if}
+      </div>
+    {/if}
     {#key app.view}
       <div class="view enter">
         {#if app.view === 'dashboard'}<Dashboard />
@@ -151,6 +173,12 @@
   main { padding: 30px 34px 40px; min-width: 0; }
   .view { max-width: 1160px; margin: 0 auto; }
 
+  .update-banner {
+    display: flex; align-items: center; gap: 12px; max-width: 1160px; margin: 0 auto 20px;
+    padding: 10px 14px; border-radius: 12px; color: var(--accent);
+    background: var(--accent-soft); border: 1px solid rgba(52, 245, 200, 0.35);
+  }
+  .update-banner span { color: var(--text); }
   .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 50; max-width: 420px; }
   .toast {
     display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px;

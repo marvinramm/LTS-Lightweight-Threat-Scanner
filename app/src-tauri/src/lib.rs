@@ -16,8 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_updater::UpdaterExt;
 
 const HISTORY_LEN: usize = 25;
+/// How often the running app looks for a new LTS release.
+const APP_UPDATE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
 
 struct AppState {
     data_dir: PathBuf,
@@ -26,6 +29,8 @@ struct AppState {
     updating: AtomicBool,
     settings: Mutex<Settings>,
     last_audit: Mutex<Option<AuditReport>>,
+    app_update: Mutex<Option<AppUpdate>>,
+    installing: AtomicBool,
 }
 
 impl AppState {
@@ -343,6 +348,118 @@ fn delete_quarantine(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     state.quarantine().delete(&id).map_err(err)
 }
 
+// ───────────────────────────── App updates ─────────────────────────────
+
+#[derive(Serialize, Clone)]
+struct AppUpdate {
+    version: String,
+    current_version: String,
+    notes: Option<String>,
+    date: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+struct AppUpdateProgress {
+    downloaded: u64,
+    total: Option<u64>,
+}
+
+/// Ask GitHub Releases (`latest.json`) whether a newer, signed version exists.
+async fn find_app_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    app.updater().map_err(err)?.check().await.map_err(err)
+}
+
+#[tauri::command]
+async fn check_app_update(app: AppHandle) -> CmdResult<Option<AppUpdate>> {
+    let found = find_app_update(&app).await?.map(|u| AppUpdate {
+        version: u.version.clone(),
+        current_version: u.current_version.clone(),
+        notes: u.body.clone(),
+        date: u.date.map(|d| d.to_string()),
+    });
+    let state = app.state::<AppState>();
+    *state.app_update.lock().map_err(err)? = found.clone();
+    if let Some(u) = &found {
+        let _ = app.emit("app-update-available", u);
+    }
+    Ok(found)
+}
+
+/// Download, verify (signature) and install the update, then restart.
+#[tauri::command]
+async fn install_app_update(app: AppHandle) -> CmdResult<()> {
+    let state = app.state::<AppState>();
+    if state.is_scanning() || state.updating.load(Ordering::Relaxed) {
+        return Err("Please wait until the running scan or database update has finished.".into());
+    }
+    if state.installing.swap(true, Ordering::SeqCst) {
+        return Err("The update is already being installed.".into());
+    }
+    let result = async {
+        let update = find_app_update(&app).await?.ok_or("No update available.")?;
+        let _ = app.emit("app-update-installing", &update.version);
+        let mut downloaded = 0u64;
+        let mut last_emit = 0u64;
+        let progress_app = app.clone();
+        update
+            .download_and_install(
+                move |chunk, total| {
+                    downloaded += chunk as u64;
+                    // at most ~every 512 KB, not per chunk
+                    if downloaded - last_emit >= 512 * 1024 || Some(downloaded) == total {
+                        last_emit = downloaded;
+                        let _ = progress_app.emit("app-update-progress", AppUpdateProgress { downloaded, total });
+                    }
+                },
+                || {},
+            )
+            .await
+            .map_err(err)
+    }
+    .await;
+    match result {
+        // On Windows the installer has already taken over and closes the app;
+        // on other platforms restart into the new version.
+        Ok(()) => app.restart(),
+        Err(e) => {
+            state.installing.store(false, Ordering::SeqCst);
+            let _ = app.emit("app-update-error", &e);
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+fn get_app_update(state: State<'_, AppState>) -> Option<AppUpdate> {
+    state.app_update.lock().ok().and_then(|g| g.clone())
+}
+
+/// Background check: shortly after start, then every few hours. Installs
+/// automatically if enabled – but never in the middle of a scan or DB update.
+fn spawn_app_update_loop(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        loop {
+            if let Ok(Some(_)) = check_app_update(app.clone()).await {
+                let auto = app.state::<AppState>().settings.lock().map(|s| s.auto_install_updates).unwrap_or(false);
+                if auto {
+                    // wait for a quiet moment
+                    loop {
+                        let state = app.state::<AppState>();
+                        if !state.is_scanning() && !state.updating.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    }
+                    let _ = install_app_update(app.clone()).await;
+                }
+            }
+            tokio::time::sleep(APP_UPDATE_INTERVAL).await;
+        }
+    });
+}
+
 // ───────────────────────────── Settings ─────────────────────────────
 
 #[tauri::command]
@@ -375,6 +492,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             data_dir,
             db: RwLock::new(Arc::new(db)),
@@ -382,9 +500,12 @@ pub fn run() {
             updating: AtomicBool::new(false),
             settings: Mutex::new(settings),
             last_audit: Mutex::new(None),
+            app_update: Mutex::new(None),
+            installing: AtomicBool::new(false),
         })
         .setup(|app| {
             maybe_auto_update(app.handle());
+            spawn_app_update_loop(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -402,6 +523,9 @@ pub fn run() {
             get_settings,
             save_settings,
             get_paths,
+            check_app_update,
+            install_app_update,
+            get_app_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while starting LTS");

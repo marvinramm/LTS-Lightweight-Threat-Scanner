@@ -25,6 +25,8 @@
 | 🎭 **Heuristics** | Detects masquerading tricks such as `Invoice.pdf.exe` or reversed file extensions (RTLO) |
 | 📦 **Quarantine** | Detections are stored defused and can be restored at any time |
 | 🪶 **Lightweight** | A few MB of RAM, background CPU and disk priority, hash cache for repeat scans |
+| 🔄 **Self-updating** | The app installs new signed releases automatically; the CLI updates itself with `lts self-update` |
+| 🖥️ **Servers & NAS** | Static Linux CLI for Unraid and other x86_64 servers – see [docs/UNRAID.md](docs/UNRAID.md) |
 
 > **LTS complements your antivirus instead of replacing it.** Keep Microsoft Defender enabled. LTS is an on-demand
 > second-opinion scanner with its own data sources, and it reveals configuration weaknesses that classic antivirus products don't report.
@@ -82,7 +84,26 @@ All checks are read-only – nothing is changed, and no PowerShell is spawned.
 
 ## Installation
 
-Ready-made installers are published under **Releases** (pushing a `v*` tag makes GitHub Actions build the `.msi` and `-setup.exe` automatically).
+### Windows
+
+Download **`LTS_<version>_x64-setup.exe`** from the [latest release](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/releases/latest)
+and run it (per-user install, no admin rights needed). An `.msi` is available as well.
+
+The app then keeps itself up to date: it checks for new releases at start-up and every 6 hours and installs
+them automatically (can be turned off under *Settings → Updates*). Updates are only installed if their
+signature matches the key embedded in the app.
+
+> The installer isn't code-signed yet, so Windows SmartScreen shows a warning on first launch:
+> *More info → Run anyway*.
+
+### Unraid / Linux servers
+
+```bash
+wget -O lts https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/releases/latest/download/lts-linux-x86_64
+chmod +x lts && ./lts update && ./lts scan /mnt/user/downloads
+```
+
+Full guide incl. scheduled scans with notifications: **[docs/UNRAID.md](docs/UNRAID.md)**
 
 ### Building it yourself (Windows)
 
@@ -106,7 +127,12 @@ lts audit [--json]
 lts update [--full]
 lts db info | import <FILES> | rebuild
 lts quarantine list | restore <ID> | delete <ID>
+lts config show | set <KEY> <VALUE> | add-exclude <PATH> | remove-exclude <PATH>
+lts self-update [--check]
 ```
+
+Settings are shared with the desktop app. Set `LTS_DATA_DIR` to store databases and settings elsewhere.
+`HTTPS_PROXY` is honoured for downloads.
 
 Exit codes: `0` clean, `1` malware or vulnerability found, `2` error – suitable for scripts and scheduled tasks.
 Detection can be tested safely with the [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/).
@@ -134,6 +160,8 @@ Tauri uses the operating system's WebView instead of bundling Chromium (Electron
 
 - [x] Windows: scan engine, audit, quarantine, desktop app
 - [x] Linux audit (SSH, firewall, ASLR, updates, …) in the engine
+- [x] Automatic, signed app updates & CLI self-update
+- [x] Static Linux CLI (Unraid)
 - [ ] YARA rules (via `yara-x`) for pattern-based instead of hash-only detection
 - [ ] ClamAV pattern signatures (`.ndb`/`.ldb`)
 - [ ] Scheduled scans & tray icon
@@ -142,6 +170,10 @@ Tauri uses the operating system's WebView instead of bundling Chromium (Electron
 - [ ] Linux and macOS app (the engine already runs there)
 - [ ] Android (app/APK checks, permission audit)
 - [ ] iOS (configuration audit – iOS doesn't allow file scanning)
+
+## Releasing
+
+See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## License
 

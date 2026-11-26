@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+mod selfupdate;
+
 #[derive(Parser)]
 #[command(name = "lts", version, about = "LTS – Lightweight Threat Scanner", long_about = None)]
 struct Cli {
@@ -60,6 +62,38 @@ enum Cmd {
         #[command(subcommand)]
         cmd: QCmd,
     },
+    /// Update this binary to the latest GitHub release
+    SelfUpdate {
+        /// Only check, don't install
+        #[arg(long)]
+        check: bool,
+    },
+    /// Show or change settings (shared with the desktop app)
+    Config {
+        #[command(subcommand)]
+        cmd: ConfigCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    /// Print the current settings and the data directory
+    Show,
+    /// Change a setting, e.g. `lts config set abuse-ch-auth-key <KEY>`
+    Set { key: ConfigKey, value: String },
+    /// Never scan this folder
+    AddExclude { path: PathBuf },
+    /// Remove a folder from the exclusions
+    RemoveExclude { path: PathBuf },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ConfigKey {
+    AbuseChAuthKey,
+    ClamavMirror,
+    Profile,
+    MaxFileSizeMb,
+    Heuristics,
 }
 
 #[derive(Subcommand)]
@@ -112,6 +146,8 @@ fn main() -> ExitCode {
         Cmd::Update { full } => cmd_update(&data, &settings, full, cli.json),
         Cmd::Db { cmd } => cmd_db(&data, cmd, cli.json),
         Cmd::Quarantine { cmd } => cmd_quarantine(&data, cmd, cli.json),
+        Cmd::Config { cmd } => cmd_config(&data, settings, cmd),
+        Cmd::SelfUpdate { check } => selfupdate::run(check),
     };
     match res {
         Ok(code) => code,
@@ -175,6 +211,8 @@ fn cmd_scan(data: &Path, s: &Settings, a: ScanArgs) -> Res {
     }
     let json = a.json;
     let tty = std::io::stderr().is_terminal() && !json;
+    // only overwrite the progress line on a real terminal (not in logs/cron)
+    let clear = if tty { "\r\x1b[2K" } else { "" };
     if !json {
         eprintln!(
             "LTS {} – scanning {} path(s) | profile {:?} | {} signatures",
@@ -203,7 +241,7 @@ fn cmd_scan(data: &Path, s: &Settings, a: ScanArgs) -> Res {
                 DetectionKind::Heuristic => "SUSPICIOUS",
                 DetectionKind::Test => "TEST",
             };
-            eprintln!("\r\x1b[2K[{tag}] {} → {}", d.path.display(), d.name);
+            eprintln!("{clear}[{tag}] {} → {}", d.path.display(), d.name);
         }
         _ => {}
     });
@@ -355,6 +393,50 @@ fn cmd_quarantine(data: &Path, cmd: QCmd, json: bool) -> Res {
             println!("Deleted.");
         }
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_config(data: &Path, mut s: Settings, cmd: ConfigCmd) -> Res {
+    match cmd {
+        ConfigCmd::Show => {
+            let mut shown = s.clone();
+            // never print the full key
+            shown.abuse_ch_auth_key = shown.abuse_ch_auth_key.map(|k| format!("{}…", k.chars().take(4).collect::<String>()));
+            println!("Data directory: {}", data.display());
+            println!("{}", serde_json::to_string_pretty(&shown)?);
+            return Ok(ExitCode::SUCCESS);
+        }
+        ConfigCmd::Set { key, value } => {
+            let v = value.trim();
+            let opt = |v: &str| (!v.is_empty() && v != "none").then(|| v.to_owned());
+            match key {
+                ConfigKey::AbuseChAuthKey => s.abuse_ch_auth_key = opt(v),
+                ConfigKey::ClamavMirror => s.clamav_mirror = opt(v),
+                ConfigKey::Profile => {
+                    s.profile = match v {
+                        "eco" => ScanProfile::Eco,
+                        "balanced" => ScanProfile::Balanced,
+                        "turbo" => ScanProfile::Turbo,
+                        _ => return Err("profile must be eco, balanced or turbo".into()),
+                    }
+                }
+                ConfigKey::MaxFileSizeMb => s.max_file_size_mb = v.parse().map_err(|_| "expected a number (MB)")?,
+                ConfigKey::Heuristics => s.heuristics = v.parse().map_err(|_| "expected true or false")?,
+            }
+        }
+        ConfigCmd::AddExclude { path } => {
+            let p = std::path::absolute(&path).unwrap_or(path);
+            if !s.excludes.contains(&p) {
+                s.excludes.push(p);
+            }
+        }
+        ConfigCmd::RemoveExclude { path } => {
+            let p = std::path::absolute(&path).unwrap_or(path);
+            s.excludes.retain(|e| e != &p);
+        }
+    }
+    s.save(data)?;
+    println!("Saved to {}", Settings::path(data).display());
     Ok(ExitCode::SUCCESS)
 }
 

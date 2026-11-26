@@ -2,6 +2,8 @@
 import {
   api,
   on,
+  type AppUpdate,
+  type AppUpdateProgress,
   type AuditReport,
   type Detection,
   type Overview,
@@ -42,6 +44,14 @@ export const app = $state({
   audit: {
     running: false,
     report: null as AuditReport | null,
+  },
+  appUpdate: {
+    available: null as AppUpdate | null,
+    checking: false,
+    installing: false,
+    progress: null as AppUpdateProgress | null,
+    checked: false,
+    error: null as string | null,
   },
   toasts: [] as Toast[],
 });
@@ -127,6 +137,22 @@ export async function init() {
     toast('error', `Update failed: ${e}`, 8000);
   });
 
+  await on<AppUpdate>('app-update-available', (u) => {
+    app.appUpdate.available = u;
+  });
+  await on<string>('app-update-installing', () => {
+    app.appUpdate.installing = true;
+    app.appUpdate.error = null;
+  });
+  await on<AppUpdateProgress>('app-update-progress', (p) => {
+    app.appUpdate.progress = p;
+  });
+  await on<string>('app-update-error', (e) => {
+    app.appUpdate.installing = false;
+    app.appUpdate.error = e;
+    toast('error', `App update failed: ${e}`, 8000);
+  });
+
   // Pause animations while the window is not visible
   document.addEventListener('visibilitychange', () => {
     document.documentElement.classList.toggle('window-hidden', document.hidden);
@@ -136,6 +162,31 @@ export async function init() {
   app.settings = settings;
   applyMotion();
   app.audit.report = await api.lastAudit();
+  app.appUpdate.available = await api.appUpdate();
+}
+
+export async function checkAppUpdate() {
+  app.appUpdate.checking = true;
+  app.appUpdate.error = null;
+  try {
+    app.appUpdate.available = await api.checkAppUpdate();
+    app.appUpdate.checked = true;
+    if (!app.appUpdate.available) toast('ok', 'LTS is up to date.');
+  } catch (e) {
+    app.appUpdate.error = String(e);
+  } finally {
+    app.appUpdate.checking = false;
+  }
+}
+
+export async function installAppUpdate() {
+  try {
+    app.appUpdate.installing = true;
+    await api.installAppUpdate();
+  } catch (e) {
+    app.appUpdate.installing = false;
+    toast('error', String(e), 8000);
+  }
 }
 
 export function applyMotion() {

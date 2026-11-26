@@ -26,7 +26,7 @@ flate2 = "1"
 tar = { version = "0.4", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 netstat2 = "0.11"
-ureq = { version = "2", optional = true }
+ureq = { version = "2", optional = true, features = ["native-certs"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

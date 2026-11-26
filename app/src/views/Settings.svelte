@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog';
   import Icon from '../lib/Icon.svelte';
-  import { app, saveSettings } from '../lib/store.svelte';
+  import { app, checkAppUpdate, installAppUpdate, saveSettings } from '../lib/store.svelte';
   import { profileLabel } from '../lib/format';
   import type { Profile, Settings } from '../lib/api';
 
@@ -76,6 +76,39 @@
       <div class="field col">
         <div><h3>ClamAV mirror (optional)</h3><p class="faint small">URL of a private mirror serving main.cvd and daily.cvd, e.g. from <span class="mono">cvdupdate serve</span>.</p></div>
         <input class="input mono" placeholder="http://192.168.1.10:8000" value={s.clamav_mirror ?? ''} oninput={(e) => s && (s.clamav_mirror = e.currentTarget.value.trim() || null)} />
+      </div>
+    </section>
+
+    <section class="card group">
+      <h2>Updates</h2>
+      <div class="field">
+        <div>
+          <h3>LTS {app.overview?.version ?? ''}</h3>
+          <p class="faint small">
+            {#if app.appUpdate.available}
+              Version {app.appUpdate.available.version} is available.
+            {:else if app.appUpdate.error}
+              Check failed: {app.appUpdate.error}
+            {:else if app.appUpdate.checked}
+              You're running the latest version.
+            {:else}
+              Checked automatically at start-up and every 6 hours.
+            {/if}
+          </p>
+        </div>
+        {#if app.appUpdate.available}
+          <button class="btn primary" onclick={installAppUpdate} disabled={app.appUpdate.installing || app.scan.running}>
+            {#if app.appUpdate.installing}<span class="spinner"></span> Installing …{:else}<Icon name="download" /> Install & restart{/if}
+          </button>
+        {:else}
+          <button class="btn" onclick={checkAppUpdate} disabled={app.appUpdate.checking}>
+            {#if app.appUpdate.checking}<span class="spinner"></span> Checking …{:else}<Icon name="refresh" /> Check for updates{/if}
+          </button>
+        {/if}
+      </div>
+      <div class="field">
+        <div><h3>Install updates automatically</h3><p class="faint small">New releases are downloaded, verified by signature and installed – never during a running scan.</p></div>
+        <label class="switch"><input type="checkbox" bind:checked={s.auto_install_updates} /><span></span></label>
       </div>
     </section>
 

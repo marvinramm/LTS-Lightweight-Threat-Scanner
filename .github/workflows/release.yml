@@ -1,16 +1,20 @@
 name: Release
 
-# Creates a draft release with the Windows installers and the CLI for tags like `v0.1.0`.
+# Pushing a tag like `v0.1.0` publishes a release with:
+#   - Windows installers (.msi / -setup.exe) + latest.json for the in-app updater
+#   - lts-windows-x86_64.exe  (CLI)
+#   - lts-linux-x86_64        (CLI, statically linked – runs on Unraid & any x86_64 Linux)
+#   - a .sha256 checksum next to each CLI binary (used by `lts self-update`)
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   windows:
+    name: Windows app & CLI
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -24,21 +28,78 @@ jobs:
       - run: npm ci
         working-directory: app
 
-      - name: Build installers (MSI + NSIS) and create a draft release
+      - name: Check that the tag matches the app version
+        shell: bash
+        run: |
+          v=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match app version $v – run scripts/bump-version.sh first"
+            exit 1
+          fi
+
+      - name: Signed or unsigned build?
+        id: sign
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "args=" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set – building without auto-update artifacts (see docs/RELEASING.md)"
+            echo "args=--config src-tauri/tauri.unsigned.conf.json" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build installers and publish the release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
           tagName: ${{ github.ref_name }}
           releaseName: 'LTS ${{ github.ref_name }}'
-          releaseBody: 'Windows installers (.msi / -setup.exe) and command-line tool (lts.exe).'
-          releaseDraft: true
+          releaseBody: |
+            **Windows:** download `LTS_*_x64-setup.exe` (recommended) or `LTS_*_x64_en-US.msi`.
+            Installed apps update themselves automatically.
+
+            **Command line / Unraid:** `lts-windows-x86_64.exe`, `lts-linux-x86_64` – see [docs/UNRAID.md](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/blob/main/docs/UNRAID.md).
+          releaseDraft: false
+          prerelease: false
+          updaterJsonPreferNsis: true
+          args: ${{ steps.sign.outputs.args }}
 
       - name: Build the CLI
         run: cargo build --release -p lts-cli
       - name: Attach the CLI
-        if: startsWith(github.ref, 'refs/tags/')
-        run: gh release upload ${{ github.ref_name }} target/release/lts.exe --clobber
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp target/release/lts.exe lts-windows-x86_64.exe
+          sha256sum lts-windows-x86_64.exe | cut -d' ' -f1 > lts-windows-x86_64.exe.sha256
+          gh release upload "$GITHUB_REF_NAME" lts-windows-x86_64.exe lts-windows-x86_64.exe.sha256 --clobber
+
+  linux-cli:
+    name: Linux CLI (static)
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release -p lts-cli --target x86_64-unknown-linux-musl
+      - name: Smoke test & attach
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp target/x86_64-unknown-linux-musl/release/lts lts-linux-x86_64
+          ./lts-linux-x86_64 --version
+          file lts-linux-x86_64 | grep -q "static" || { echo "::error::binary is not static"; exit 1; }
+          sha256sum lts-linux-x86_64 | cut -d' ' -f1 > lts-linux-x86_64.sha256
+          gh release upload "$GITHUB_REF_NAME" lts-linux-x86_64 lts-linux-x86_64.sha256 --clobber

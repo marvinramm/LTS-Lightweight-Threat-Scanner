@@ -247,6 +247,10 @@ const de: Record<string, string> = {
   'Last import': 'Letzter Import',
   Source: 'Quelle',
   'Import signature file': 'Signaturdatei importieren',
+  'MalwareBazaar needs a free Auth-Key': 'MalwareBazaar braucht einen kostenlosen Auth-Key',
+  'Since October 2026 abuse.ch only allows downloads with a personal key. Sign in at auth.abuse.ch (e.g. with GitHub), copy the key and paste it in the settings.':
+    'Seit Oktober 2026 erlaubt abuse.ch Downloads nur noch mit persönlichem Schlüssel. Bei auth.abuse.ch anmelden (z. B. per GitHub), den Key kopieren und in den Einstellungen einfügen.',
+  'Add key': 'Key hinterlegen',
 
   // settings
   'Performance, data sources, background operation and appearance':

@@ -1,0 +1,160 @@
+// Typisierte Brücke zum Rust-Backend (Tauri-Commands und -Events).
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+
+export type Profile = 'eco' | 'balanced' | 'turbo';
+export type ScanKind = 'quick' | 'full' | 'custom';
+export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical';
+export type FindingStatus = 'pass' | 'fail' | 'warn' | 'info';
+
+export interface DbInfo {
+  sha256_count: number;
+  md5_count: number;
+  names_count: number;
+  created_unix: number;
+  file_size: number;
+}
+
+export interface ScanProgress {
+  files_discovered: number;
+  files_scanned: number;
+  files_from_cache: number;
+  files_skipped: number;
+  bytes_read: number;
+  threats: number;
+  elapsed_ms: number;
+  walking_done: boolean;
+  paused: boolean;
+  current_path: string;
+}
+
+export interface Detection {
+  path: string;
+  name: string;
+  kind: 'signature' | 'heuristic' | 'test';
+  sha256: string | null;
+  size: number;
+  reason: string | null;
+}
+
+export interface ScanSummary {
+  started_unix: number;
+  duration_ms: number;
+  roots: string[];
+  profile: Profile;
+  threads: number;
+  files_scanned: number;
+  files_from_cache: number;
+  files_skipped: number;
+  bytes_read: number;
+  detections: Detection[];
+  cancelled: boolean;
+}
+
+export interface Finding {
+  id: string;
+  category: string;
+  title: string;
+  status: FindingStatus;
+  severity: Severity;
+  detail: string;
+  remediation: string | null;
+}
+
+export interface AuditReport {
+  platform: string;
+  timestamp_unix: number;
+  duration_ms: number;
+  score: number;
+  findings: Finding[];
+}
+
+export interface Overview {
+  version: string;
+  platform: string;
+  db: DbInfo;
+  last_scan: ScanSummary | null;
+  audit_score: number | null;
+  audit_issues: number | null;
+  quarantine_count: number;
+  scanning: boolean;
+  updating: boolean;
+}
+
+export interface QuarantineItem {
+  id: string;
+  original_path: string;
+  detection: string;
+  quarantined_unix: number;
+  size: number;
+  sha256: string;
+}
+
+export interface Settings {
+  profile: Profile;
+  max_file_size_mb: number;
+  heuristics: boolean;
+  excludes: string[];
+  abuse_ch_auth_key: string | null;
+  clamav_mirror: string | null;
+  auto_update: boolean;
+  animations: boolean;
+}
+
+export interface ImportStats {
+  source: string;
+  sha256: number;
+  md5: number;
+  skipped_lines: number;
+}
+
+export type UpdateEvent = { phase: 'download'; source: string; bytes: number } | { phase: 'build' };
+
+export interface UpdateDone {
+  info: DbInfo;
+  errors: string[];
+  sources: ImportStats[];
+}
+
+export interface Paths {
+  data_dir: string;
+  feeds_dir: string;
+  quick_scan: string[];
+  full_scan: string[];
+}
+
+/** Austauschbares Backend (echtes Tauri oder Mock für die Browser-Vorschau). */
+export interface Backend {
+  invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+  listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>;
+}
+
+let backend: Backend = {
+  invoke: (cmd, args) => invoke(cmd, args),
+  listen: (event, cb) => listen(event, (e) => cb(e.payload as never)),
+};
+
+export function setBackend(b: Backend) {
+  backend = b;
+}
+
+export const on = <T>(event: string, cb: (payload: T) => void) => backend.listen<T>(event, cb);
+
+export const api = {
+  overview: () => backend.invoke<Overview>('get_overview'),
+  startScan: (kind: ScanKind, paths?: string[], profile?: Profile) =>
+    backend.invoke<void>('start_scan', { kind, paths, profile }),
+  controlScan: (action: 'pause' | 'resume' | 'cancel') => backend.invoke<void>('control_scan', { action }),
+  history: () => backend.invoke<ScanSummary[]>('get_history'),
+  runAudit: () => backend.invoke<AuditReport>('run_audit'),
+  lastAudit: () => backend.invoke<AuditReport | null>('get_last_audit'),
+  updateDb: (importPath?: string) => backend.invoke<void>('update_db', { import: importPath ?? null }),
+  quarantine: (items: { path: string; name: string }[]) =>
+    backend.invoke<{ moved: QuarantineItem[]; failed: string[] }>('quarantine_files', { items }),
+  listQuarantine: () => backend.invoke<QuarantineItem[]>('list_quarantine'),
+  restore: (id: string) => backend.invoke<string>('restore_quarantine', { id }),
+  deleteQuarantined: (id: string) => backend.invoke<void>('delete_quarantine', { id }),
+  settings: () => backend.invoke<Settings>('get_settings'),
+  saveSettings: (settings: Settings) => backend.invoke<void>('save_settings', { settings }),
+  paths: () => backend.invoke<Paths>('get_paths'),
+};

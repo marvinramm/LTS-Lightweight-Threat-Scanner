@@ -1,0 +1,219 @@
+/* ───────────── LTS Design-System ─────────────
+   Leistungsregeln für Animationen:
+   1. Nur transform/opacity animieren (GPU-Compositing, kein Layout/Paint).
+   2. Keine Endlos-Animationen im Leerlauf – nur während aktiver Vorgänge.
+   3. Bei verstecktem Fenster pausieren, „Bewegung reduzieren“ respektieren. */
+
+:root {
+  --bg: #0a0f1c;
+  --bg-2: #0d1426;
+  --surface: #111a2e;
+  --surface-2: #16213a;
+  --surface-3: #1c2945;
+  --border: #22304f;
+  --border-strong: #2e3f66;
+  --text: #e8edf7;
+  --text-2: #a3b0c9;
+  --text-3: #6c7a96;
+
+  --accent: #34f5c8;
+  --accent-2: #3b82f6;
+  --accent-grad: linear-gradient(135deg, #34f5c8 0%, #3b82f6 100%);
+  --accent-soft: rgba(52, 245, 200, 0.12);
+
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #ff5577;
+  --info: #60a5fa;
+  --ok-soft: rgba(52, 211, 153, 0.12);
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --danger-soft: rgba(255, 85, 119, 0.12);
+  --info-soft: rgba(96, 165, 250, 0.12);
+
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.25);
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Inter', Roboto, sans-serif;
+  --mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'SF Mono', ui-monospace, monospace;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+#app { height: 100%; }
+
+h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h1 { font-size: 26px; }
+h2 { font-size: 17px; }
+h3 { font-size: 14px; }
+p { margin: 0; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+.selectable { user-select: text; }
+
+/* ───────── Bausteine ───────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 20px;
+}
+
+.muted { color: var(--text-2); }
+.faint { color: var(--text-3); }
+.small { font-size: 12.5px; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font: 600 13.5px var(--font);
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.12s var(--ease);
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--surface-3); border-color: #3b4f7d; }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn:focus-visible, .input:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent-grad); color: #04121a; border-color: transparent; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-grad); filter: brightness(1.08); }
+.btn.danger { background: var(--danger-soft); color: var(--danger); border-color: rgba(255, 85, 119, 0.35); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.btn.sm { height: 30px; padding: 0 11px; font-size: 12.5px; }
+.btn.lg { height: 46px; padding: 0 22px; font-size: 14.5px; border-radius: 12px; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.chip.critical, .chip.danger { background: var(--danger-soft); color: var(--danger); }
+.chip.high { background: rgba(255, 128, 102, 0.13); color: #ff8a66; }
+.chip.medium, .chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.low, .chip.info { background: var(--info-soft); color: var(--info); }
+.chip.ok, .chip.pass { background: var(--ok-soft); color: var(--ok); }
+.chip.neutral { background: var(--surface-3); color: var(--text-2); }
+
+.input {
+  height: 38px;
+  width: 100%;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-2);
+  color: var(--text);
+  font: 13.5px var(--font);
+  user-select: text;
+}
+
+/* Segment-Schalter */
+.seg {
+  display: inline-flex;
+  padding: 4px;
+  gap: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: 600 13px var(--font);
+  padding: 8px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background-color 0.15s, color 0.15s;
+}
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset; }
+
+/* Schalter */
+.switch { position: relative; width: 42px; height: 24px; flex: none; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span {
+  position: absolute; inset: 0; border-radius: 99px;
+  background: var(--surface-3); border: 1px solid var(--border-strong);
+  transition: background-color 0.2s; cursor: pointer;
+}
+.switch span::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--text-2);
+  transition: transform 0.22s var(--ease), background-color 0.2s;
+}
+.switch input:checked + span { background: rgba(52, 245, 200, 0.25); border-color: rgba(52, 245, 200, 0.5); }
+.switch input:checked + span::after { transform: translateX(18px); background: var(--accent); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Fortschrittsbalken: scaleX statt width → kein Layout */
+.bar { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; position: relative; }
+.bar > i {
+  position: absolute; inset: 0; transform-origin: left; background: var(--accent-grad);
+  transition: transform 0.3s linear; border-radius: inherit;
+}
+.bar.indeterminate > i { width: 35%; animation: slide 1.4s var(--ease) infinite; }
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1100px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.row { display: flex; align-items: center; gap: 12px; }
+.row.between { justify-content: space-between; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.spacer { flex: 1; }
+
+.scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+
+/* ───────── Animationen (einmalig) ───────── */
+@keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes ping { 0% { transform: scale(0.6); opacity: 0.7; } 100% { transform: scale(2.4); opacity: 0; } }
+
+.enter { animation: enter 0.35s var(--ease) both; }
+.stagger > * { animation: enter 0.4s var(--ease) both; animation-delay: calc(min(var(--i, 0), 10) * 35ms); }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; }
+
+/* Bewegung global abschaltbar */
+html[data-motion='off'] *, html[data-motion='off'] *::before, html[data-motion='off'] *::after {
+  animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}
+/* Fenster minimiert/verdeckt → nichts animieren */
+html.window-hidden *, html.window-hidden *::before, html.window-hidden *::after { animation-play-state: paused !important; }

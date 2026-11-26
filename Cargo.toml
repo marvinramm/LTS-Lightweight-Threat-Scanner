@@ -22,7 +22,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Hashing auch im Debug-Build schnell halten (Tests mit großen Dateien)
+# Keep hashing fast in debug builds too (tests with large files)
 [profile.dev.package.sha2]
 opt-level = 3
 [profile.dev.package.md-5]

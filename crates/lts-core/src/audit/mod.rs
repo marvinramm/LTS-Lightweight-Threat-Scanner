@@ -1,8 +1,8 @@
-//! System-Audit: Schwachstellen und unsichere Konfigurationen finden.
+//! System audit: find vulnerabilities and insecure configuration.
 //!
-//! Alle Prüfungen lesen nur Konfiguration (Registry, Dateien, Socket-Tabellen)
-//! und starten keine schweren Hilfsprozesse wie PowerShell – ein komplettes
-//! Audit dauert typischerweise unter einer Sekunde.
+//! All checks only read configuration (registry, files, socket tables) and never
+//! spawn heavy helper processes such as PowerShell – a full audit typically
+//! takes well under a second.
 
 use serde::Serialize;
 
@@ -25,13 +25,13 @@ pub enum Severity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
-    /// Sicher konfiguriert.
+    /// Securely configured.
     Pass,
-    /// Schwachstelle gefunden.
+    /// Vulnerability found.
     Fail,
-    /// Verbesserung empfohlen.
+    /// Improvement recommended.
     Warn,
-    /// Nur Information / nicht ermittelbar.
+    /// Information only / could not be determined.
     Info,
 }
 
@@ -61,12 +61,12 @@ pub struct AuditReport {
     pub platform: String,
     pub timestamp_unix: u64,
     pub duration_ms: u64,
-    /// Sicherheitswert 0–100.
+    /// Security score 0–100.
     pub score: u8,
     pub findings: Vec<Finding>,
 }
 
-/// Komplettes Audit für das aktuelle Betriebssystem ausführen.
+/// Run the full audit for the current operating system.
 pub fn run() -> AuditReport {
     let t = std::time::Instant::now();
     let mut findings = Vec::new();
@@ -79,16 +79,16 @@ pub fn run() -> AuditReport {
     findings.push(Finding::new(
         "platform",
         "System",
-        "Plattform-Prüfungen in Vorbereitung",
+        "Platform checks in preparation",
         Status::Info,
         Severity::Info,
-        format!("Für {} sind bisher nur die plattformübergreifenden Prüfungen verfügbar.", std::env::consts::OS),
+        format!("Only the cross-platform checks are available for {} so far.", std::env::consts::OS),
     ));
 
     findings.push(check_hosts_file());
     findings.extend(check_listening_ports());
 
-    // Kritischste Funde zuerst
+    // most critical findings first
     findings.sort_by(|a, b| rank(b).cmp(&rank(a)).then(a.category.cmp(b.category)));
     AuditReport {
         platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
@@ -109,7 +109,7 @@ fn rank(f: &Finding) -> (u8, Severity) {
     (s, f.severity)
 }
 
-/// 100 minus gewichtete Abzüge für Funde.
+/// 100 minus weighted penalties for findings.
 pub fn score(findings: &[Finding]) -> u8 {
     let penalty: u32 = findings
         .iter()
@@ -131,7 +131,7 @@ pub fn score(findings: &[Finding]) -> u8 {
     100u32.saturating_sub(penalty) as u8
 }
 
-/// Manipulierte hosts-Datei (Umleitung von Update-/Banking-/Sicherheitsseiten).
+/// Tampered hosts file (redirecting update, banking or security sites).
 fn check_hosts_file() -> Finding {
     #[cfg(windows)]
     let path = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
@@ -140,25 +140,25 @@ fn check_hosts_file() -> Finding {
     let path = std::path::PathBuf::from("/etc/hosts");
 
     let Ok(text) = std::fs::read_to_string(&path) else {
-        return Finding::new("hosts", "Netzwerk", "hosts-Datei", Status::Info, Severity::Info, "hosts-Datei nicht lesbar.");
+        return Finding::new("hosts", "Network", "Hosts file", Status::Info, Severity::Info, "Hosts file not readable.");
     };
     let suspicious = suspicious_hosts_entries(&text);
     if suspicious.is_empty() {
-        Finding::new("hosts", "Netzwerk", "hosts-Datei unverändert", Status::Pass, Severity::High, "Keine Umleitung wichtiger Domains gefunden.")
+        Finding::new("hosts", "Network", "Hosts file unmodified", Status::Pass, Severity::High, "No redirection of important domains found.")
     } else {
         Finding::new(
             "hosts",
-            "Netzwerk",
-            "hosts-Datei leitet wichtige Domains um",
+            "Network",
+            "Hosts file redirects important domains",
             Status::Fail,
             Severity::High,
-            format!("Verdächtige Einträge: {}", suspicious.join(", ")),
+            format!("Suspicious entries: {}", suspicious.join(", ")),
         )
-        .fix(format!("Einträge in {} prüfen und unbekannte Umleitungen entfernen.", path.display()))
+        .fix(format!("Review the entries in {} and remove unknown redirections.", path.display()))
     }
 }
 
-/// Domains, die Schadsoftware typischerweise umleitet oder blockiert.
+/// Domains that malware typically redirects or blocks.
 const PROTECTED_DOMAINS: &[&str] = &[
     "microsoft.com", "windowsupdate.com", "windows.com", "live.com", "google.com", "apple.com", "paypal.com",
     "abuse.ch", "clamav.net", "virustotal.com", "malwarebytes.com", "kaspersky.com", "eset.com", "avast.com",
@@ -182,13 +182,13 @@ pub(crate) fn suspicious_hosts_entries(text: &str) -> Vec<String> {
     out
 }
 
-/// Ports, die aus dem Netzwerk erreichbar ein Risiko darstellen.
+/// Ports that pose a risk when reachable from the network.
 const RISKY_PORTS: &[(u16, &str, Severity)] = &[
-    (21, "FTP (unverschlüsselt)", Severity::Medium),
-    (23, "Telnet (unverschlüsselt)", Severity::High),
-    (445, "SMB-Dateifreigabe", Severity::Low),
-    (3389, "Remotedesktop (RDP)", Severity::Medium),
-    (5900, "VNC-Fernzugriff", Severity::Medium),
+    (21, "FTP (unencrypted)", Severity::Medium),
+    (23, "Telnet (unencrypted)", Severity::High),
+    (445, "SMB file sharing", Severity::Low),
+    (3389, "Remote Desktop (RDP)", Severity::Medium),
+    (5900, "VNC remote access", Severity::Medium),
     (5985, "WinRM (HTTP)", Severity::Low),
     (6379, "Redis", Severity::High),
     (9200, "Elasticsearch", Severity::High),
@@ -200,7 +200,7 @@ fn check_listening_ports() -> Vec<Finding> {
     use netstat2::{get_sockets_info, AddressFamilyFlags, ProtocolFlags, ProtocolSocketInfo, TcpState};
     let af = AddressFamilyFlags::IPV4 | AddressFamilyFlags::IPV6;
     let Ok(sockets) = get_sockets_info(af, ProtocolFlags::TCP) else {
-        return vec![Finding::new("ports", "Netzwerk", "Offene Ports", Status::Info, Severity::Info, "Socket-Tabelle nicht lesbar.")];
+        return vec![Finding::new("ports", "Network", "Open ports", Status::Info, Severity::Info, "Socket table not readable.")];
     };
     let mut exposed: Vec<u16> = sockets
         .iter()
@@ -218,24 +218,24 @@ fn check_listening_ports() -> Vec<Finding> {
             out.push(
                 Finding::new(
                     &format!("port-{port}"),
-                    "Netzwerk",
-                    &format!("{name} auf Port {port} ist im Netzwerk erreichbar"),
+                    "Network",
+                    &format!("{name} on port {port} is reachable from the network"),
                     Status::Warn,
                     *sev,
-                    "Der Dienst lauscht auf allen Netzwerkschnittstellen.",
+                    "The service listens on all network interfaces.",
                 )
-                .fix("Dienst deaktivieren, wenn er nicht benötigt wird, oder per Firewall auf vertrauenswürdige Netze beschränken."),
+                .fix("Disable the service if it isn't needed, or restrict it to trusted networks with the firewall."),
             );
         }
     }
     out.push(Finding::new(
         "ports-summary",
-        "Netzwerk",
-        "Offene Netzwerk-Ports",
+        "Network",
+        "Open network ports",
         Status::Info,
         Severity::Info,
         format!(
-            "{} TCP-Port(s) auf allen Schnittstellen offen{}",
+            "{} TCP port(s) open on all interfaces{}",
             exposed.len(),
             if exposed.is_empty() {
                 String::new()

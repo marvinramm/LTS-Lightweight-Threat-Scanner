@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  // Schlanke Inline-Icons (keine Icon-Bibliothek nötig)
+  // Lean inline icons (no icon library needed)
   const paths: Record<string, string> = {
     dashboard: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
     scan: 'M12 2a10 10 0 1 0 10 10M12 6a6 6 0 1 0 6 6m-6-2a2 2 0 1 0 2 2l7-7',

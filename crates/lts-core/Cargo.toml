@@ -1,6 +1,6 @@
 [package]
 name = "lts-core"
-description = "Scan-Engine von LTS – Lightweight Threat Scanner"
+description = "Scan engine of LTS – Lightweight Threat Scanner"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 
 [features]
 default = ["update"]
-# Online-Aktualisierung der Signaturdatenbanken (HTTP + TLS)
+# Online updates of the signature databases (HTTP + TLS)
 update = ["dep:ureq"]
 
 [dependencies]

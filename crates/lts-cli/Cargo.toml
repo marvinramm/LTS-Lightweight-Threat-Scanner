@@ -1,6 +1,6 @@
 [package]
 name = "lts-cli"
-description = "Kommandozeile für LTS – Lightweight Threat Scanner"
+description = "Command-line interface of LTS – Lightweight Threat Scanner"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

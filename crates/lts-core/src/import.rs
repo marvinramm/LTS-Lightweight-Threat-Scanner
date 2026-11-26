@@ -1,10 +1,10 @@
-//! Importer für Signaturquellen.
+//! Importers for signature sources.
 //!
-//! Unterstützt:
-//! - einfache Hashlisten (`.txt`, `.sha256`, `.md5`, `.lst`), z. B. MalwareBazaar-Exporte
-//! - ClamAV-Hashsignaturen (`.hdb`/`.hdu` = MD5, `.hsb`/`.hsu` = SHA-256)
-//! - komplette ClamAV-Datenbanken (`.cvd`/`.cld`)
-//! - ZIP-Archive, die eine der obigen Dateien enthalten
+//! Supported:
+//! - plain hash lists (`.txt`, `.sha256`, `.md5`, `.lst`), e.g. MalwareBazaar exports
+//! - ClamAV hash signatures (`.hdb`/`.hdu` = MD5, `.hsb`/`.hsu` = SHA-256)
+//! - complete ClamAV databases (`.cvd`/`.cld`)
+//! - ZIP archives containing any of the above
 
 use crate::db::DbBuilder;
 use crate::util::parse_hex;
@@ -29,7 +29,7 @@ impl ImportStats {
     }
 }
 
-/// Unterstützte Dateiendungen.
+/// Supported file extensions.
 pub fn is_supported(path: &Path) -> bool {
     matches!(ext_of(&path.to_string_lossy()).as_str(),
         "txt" | "sha256" | "md5" | "lst" | "hdb" | "hdu" | "hsb" | "hsu" | "cvd" | "cld" | "zip")
@@ -39,7 +39,7 @@ fn ext_of(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
-/// Datei anhand der Endung importieren.
+/// Import a file based on its extension.
 pub fn import_file(path: &Path, b: &mut DbBuilder) -> io::Result<ImportStats> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = File::open(path)?;
@@ -48,7 +48,7 @@ pub fn import_file(path: &Path, b: &mut DbBuilder) -> io::Result<ImportStats> {
     Ok(stats)
 }
 
-/// Daten aus einem Reader importieren; `name` bestimmt das Format.
+/// Import data from a reader; `name` determines the format.
 pub fn import_reader<R: Read>(name: &str, reader: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
     let lower = name.to_ascii_lowercase();
     let family = default_family(&lower);
@@ -65,7 +65,7 @@ fn default_family(lower_name: &str) -> &'static str {
     if lower_name.contains("bazaar") || lower_name.contains("full_sha256") || lower_name.contains("recent") {
         "Malware (MalwareBazaar)"
     } else {
-        "Malware (Hashliste)"
+        "Malware (hash list)"
     }
 }
 
@@ -75,7 +75,7 @@ enum HashKind {
     Sha256,
 }
 
-/// Ein Hash pro Zeile; Kommentare (`#`) und Zusatzspalten werden ignoriert.
+/// One hash per line; comments (`#`) and extra columns are ignored.
 pub fn import_hash_list<R: BufRead>(mut r: R, b: &mut DbBuilder, family: &str) -> io::Result<ImportStats> {
     let id = b.intern(family);
     let mut st = ImportStats::default();
@@ -115,7 +115,7 @@ pub fn import_hash_list<R: BufRead>(mut r: R, b: &mut DbBuilder, family: &str) -
     Ok(st)
 }
 
-/// ClamAV: `HASH:GRÖSSE:NAME[:FLEVEL...]`
+/// ClamAV: `HASH:SIZE:NAME[:FLEVEL...]`
 fn import_clamav_hashes<R: BufRead>(mut r: R, b: &mut DbBuilder, kind: HashKind) -> io::Result<ImportStats> {
     let mut st = ImportStats::default();
     let mut line = String::new();
@@ -152,18 +152,18 @@ fn import_clamav_hashes<R: BufRead>(mut r: R, b: &mut DbBuilder, kind: HashKind)
             }
             _ => {}
         }
-        // z. B. SHA-1-Einträge in .hsb – werden bewusst nicht unterstützt
+        // e.g. SHA-1 entries in .hsb – deliberately not supported
         st.skipped_lines += 1;
     }
     Ok(st)
 }
 
-/// ClamAV-CVD: 512-Byte-Textkopf, danach (gzip-komprimiertes) Tar-Archiv.
+/// ClamAV CVD: 512-byte text header followed by a (gzip-compressed) tar archive.
 fn import_cvd<R: Read>(mut r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
     let mut header = [0u8; 512];
     r.read_exact(&mut header)?;
     if !header.starts_with(b"ClamAV-VDB:") {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "kein ClamAV-CVD-Kopf"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "not a ClamAV CVD header"));
     }
     let mut r = BufReader::with_capacity(1 << 16, r);
     let gz = r.fill_buf()?.starts_with(&[0x1f, 0x8b]);
@@ -183,7 +183,7 @@ fn import_tar<R: Read>(r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
         let st = match ext_of(&name).as_str() {
             "hdb" | "hdu" => import_clamav_hashes(BufReader::new(entry), b, HashKind::Md5)?,
             "hsb" | "hsu" => import_clamav_hashes(BufReader::new(entry), b, HashKind::Sha256)?,
-            _ => continue, // Muster-/Bytecode-Signaturen werden (noch) nicht unterstützt
+            _ => continue, // pattern/bytecode signatures are not supported (yet)
         };
         total.add(&st);
     }
@@ -191,7 +191,7 @@ fn import_tar<R: Read>(r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
 }
 
 fn import_zip<R: Read>(mut r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
-    // ZIP braucht wahlfreien Zugriff; Exporte sind klein genug zum Puffern.
+    // ZIP needs random access; exports are small enough to buffer.
     let mut data = Vec::new();
     r.read_to_end(&mut data)?;
     let mut ar = zip::ZipArchive::new(io::Cursor::new(data)).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -203,7 +203,7 @@ fn import_zip<R: Read>(mut r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
         }
         let name = f.name().to_owned();
         if ext_of(&name) == "zip" {
-            continue; // keine verschachtelten Archive (Zip-Bomben-Schutz)
+            continue; // no nested archives (zip bomb protection)
         }
         let st = import_reader(&name, f, b)?;
         total.add(&st);
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn hash_list_bazaar_style() {
-        let text = format!("################\n# MalwareBazaar\n{SHA_A}\n\n{}\nkaputt\n", MD5_A.to_uppercase());
+        let text = format!("################\n# MalwareBazaar\n{SHA_A}\n\n{}\nbroken\n", MD5_A.to_uppercase());
         let mut b = DbBuilder::new();
         let st = import_reader("recent_sha256.txt", text.as_bytes(), &mut b).unwrap();
         assert_eq!((st.sha256, st.md5, st.skipped_lines), (1, 1, 1));
@@ -253,11 +253,11 @@ mod tests {
 
     #[test]
     fn clamav_cvd_gz_tar() {
-        // CVD nachbauen: 512-Byte-Kopf + tar.gz mit .hsb und einer ignorierten .ndb
+        // build a CVD: 512-byte header + tar.gz with a .hsb and an ignored .ndb
         let mut tar_buf = Vec::new();
         {
             let mut t = tar::Builder::new(&mut tar_buf);
-            for (name, body) in [("daily.hsb", format!("{SHA_A}:10:Cvd.Test-1\n")), ("daily.ndb", "Muster:0:*:deadbeef\n".into())] {
+            for (name, body) in [("daily.hsb", format!("{SHA_A}:10:Cvd.Test-1\n")), ("daily.ndb", "Pattern:0:*:deadbeef\n".into())] {
                 let mut h = tar::Header::new_gnu();
                 h.set_size(body.len() as u64);
                 h.set_mode(0o644);

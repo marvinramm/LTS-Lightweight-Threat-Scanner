@@ -1,4 +1,4 @@
-//! Abgleich installierter Software mit bekannten Schwachstellen (`rules/software.json`).
+//! Matches installed software against known vulnerabilities (`rules/software.json`).
 
 use super::{Finding, Severity, Status};
 use serde::Deserialize;
@@ -30,7 +30,7 @@ struct Rule {
 
 const RULES_JSON: &str = include_str!("../../rules/software.json");
 
-/// Versionsstrings wie „7.01.0“ oder „24.08 (x64)“ numerisch vergleichen.
+/// Compare version strings such as "7.01.0" or "24.08 (x64)" numerically.
 pub fn compare_versions(a: &str, b: &str) -> Ordering {
     let parse = |s: &str| -> Vec<u64> {
         s.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).take(4).filter_map(|p| p.parse().ok()).collect()
@@ -42,7 +42,7 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
     va.cmp(&vb)
 }
 
-/// Gefundene Software gegen die Regeln prüfen.
+/// Check installed software against the rules.
 pub fn evaluate(installed: &[InstalledSoftware]) -> Vec<Finding> {
     let rules: RuleFile = match serde_json::from_str(RULES_JSON) {
         Ok(r) => r,
@@ -65,8 +65,8 @@ pub fn evaluate(installed: &[InstalledSoftware]) -> Vec<Finding> {
             }
             let cves = if r.cve.is_empty() { String::new() } else { format!(" ({})", r.cve.join(", ")) };
             let detail = match &r.fixed_in {
-                Some(f) => format!("Installiert: {} {} – sicher ab Version {f}{cves}", sw.name, version),
-                None => format!("Installiert: {} {}{cves}", sw.name, version),
+                Some(f) => format!("Installed: {} {} – fixed in version {f}{cves}", sw.name, version),
+                None => format!("Installed: {} {}{cves}", sw.name, version),
             };
             out.push(
                 Finding::new(&format!("sw-{}", r.id), "Software", &r.title, Status::Fail, r.severity, detail)

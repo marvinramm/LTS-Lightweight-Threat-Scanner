@@ -1,17 +1,17 @@
-//! Aktualisierung der Signaturdatenbanken.
+//! Updating the signature databases.
 //!
-//! Ablauf:
-//! 1. Feeds herunterladen nach `<daten>/feeds/` (atomar, alte Datei bleibt bei Fehlern erhalten)
-//! 2. Alle Dateien in `feeds/` (inkl. vom Nutzer abgelegter ClamAV-/Hashdateien) importieren
-//! 3. Neue `signatures.ltsdb` schreiben
+//! Steps:
+//! 1. Download feeds into `<data>/feeds/` (atomic; the old file is kept on errors)
+//! 2. Import every file in `feeds/` (including ClamAV/hash files placed there by the user)
+//! 3. Write a new `signatures.ltsdb`
 //!
-//! Quellen:
-//! - **MalwareBazaar** (abuse.ch): vollständiger SHA-256-Export (wöchentlich) + Export der
-//!   letzten 48 Stunden (bei jedem Update). Ein kostenloser Auth-Key von
-//!   <https://auth.abuse.ch> wird mitgeschickt, falls konfiguriert.
-//! - **ClamAV** (optional): `main.cvd`/`daily.cvd` von einem *eigenen* Mirror
-//!   (z. B. `cvdupdate serve`). Die offiziellen ClamAV-Server erlauben keine
-//!   Fremd-Clients, daher kein Standard-Download.
+//! Sources:
+//! - **MalwareBazaar** (abuse.ch): full SHA-256 export (weekly) + export of the last
+//!   48 hours (on every update). A free Auth-Key from
+//!   <https://auth.abuse.ch> is sent along if configured.
+//! - **ClamAV** (optional): `main.cvd`/`daily.cvd` from a *private* mirror
+//!   (e.g. `cvdupdate serve`). The official ClamAV servers do not allow
+//!   third-party clients, so there is no default download.
 
 use crate::db::{DbBuilder, DbInfo};
 use crate::import::{self, ImportStats};
@@ -26,7 +26,7 @@ const USER_AGENT: &str = concat!("LTS-Lightweight-Threat-Scanner/", env!("CARGO_
 const BAZAAR_FULL: &str = "https://bazaar.abuse.ch/export/txt/sha256/full/";
 const BAZAAR_RECENT: &str = "https://bazaar.abuse.ch/export/txt/sha256/recent/";
 const FULL_REFRESH_SECS: u64 = 7 * 24 * 3600;
-/// Schutz vor unerwartet riesigen Antworten.
+/// Protection against unexpectedly huge responses.
 const MAX_DOWNLOAD: u64 = 2 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ pub struct UpdateConfig {
     pub data_dir: PathBuf,
     pub abuse_ch_auth_key: Option<String>,
     pub clamav_mirror: Option<String>,
-    /// Vollständigen MalwareBazaar-Export erzwingen.
+    /// Force downloading the full MalwareBazaar export.
     pub force_full: bool,
 }
 
@@ -60,11 +60,11 @@ pub fn db_path(data_dir: &Path) -> PathBuf {
     data_dir.join("signatures.ltsdb")
 }
 
-/// Feeds laden und Datenbank neu bauen.
+/// Download feeds and rebuild the database.
 ///
-/// **Wichtig (Windows):** Eine geöffnete [`crate::SignatureDb`] auf `db_path` muss
-/// vorher geschlossen werden, sonst schlägt das Ersetzen der Datei fehl.
-/// Mit [`download_feeds`] + [`rebuild_to`] lässt sich das trennen.
+/// **Important (Windows):** an open [`crate::SignatureDb`] on `db_path` must be
+/// closed first, otherwise replacing the file fails. Use [`download_feeds`] +
+/// [`rebuild_to`] to separate the two steps.
 pub fn update(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> io::Result<UpdateReport> {
     let errors = download_feeds(cfg, on_event);
     on_event(UpdateEvent::Build);
@@ -72,12 +72,12 @@ pub fn update(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> io::Result<
     Ok(UpdateReport { info, sources, errors })
 }
 
-/// Nur herunterladen. Liefert Fehlermeldungen je Quelle (nicht fatal).
+/// Download only. Returns an error message per failed source (non-fatal).
 pub fn download_feeds(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> Vec<String> {
     let feeds = feeds_dir(&cfg.data_dir);
     let mut errors = Vec::new();
     if let Err(e) = fs::create_dir_all(&feeds) {
-        errors.push(format!("Feed-Ordner: {e}"));
+        errors.push(format!("Feed folder: {e}"));
         return errors;
     }
     let agent = ureq::AgentBuilder::new()
@@ -90,8 +90,8 @@ pub fn download_feeds(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> Vec
     let full = feeds.join("bazaar_full_sha256.zip");
     let full_age = fs::metadata(&full).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
     if cfg.force_full || full_age.is_none_or(|a| a.as_secs() > FULL_REFRESH_SECS) {
-        if let Err(e) = download(&agent, BAZAAR_FULL, key, &full, "MalwareBazaar (vollständig)", on_event) {
-            errors.push(format!("MalwareBazaar (vollständig): {e}"));
+        if let Err(e) = download(&agent, BAZAAR_FULL, key, &full, "MalwareBazaar (full)", on_event) {
+            errors.push(format!("MalwareBazaar (full): {e}"));
         }
     }
     if let Err(e) = download(&agent, BAZAAR_RECENT, key, &feeds.join("bazaar_recent_sha256.txt"), "MalwareBazaar (48 h)", on_event) {
@@ -115,7 +115,7 @@ fn download(agent: &ureq::Agent, url: &str, auth_key: Option<&str>, dest: &Path,
         req = req.set("Auth-Key", k);
     }
     let resp = req.call().map_err(|e| match e {
-        ureq::Error::Status(401 | 403, _) => io::Error::new(io::ErrorKind::PermissionDenied, "Zugriff verweigert – abuse.ch Auth-Key in den Einstellungen hinterlegen"),
+        ureq::Error::Status(401 | 403, _) => io::Error::new(io::ErrorKind::PermissionDenied, "Access denied – add your abuse.ch Auth-Key in the settings"),
         other => io::Error::other(other.to_string()),
     })?;
     let part = dest.with_extension("part");
@@ -140,13 +140,13 @@ fn download(agent: &ureq::Agent, url: &str, auth_key: Option<&str>, dest: &Path,
     drop(file);
     if total < 64 {
         let _ = fs::remove_file(&part);
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "leere Antwort"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "empty response"));
     }
     on_event(UpdateEvent::Download { source: label.to_owned(), bytes: total });
     fs::rename(&part, dest)
 }
 
-/// Alle unterstützten Dateien in `feeds/` importieren und die Datenbank neu schreiben.
+/// Import every supported file in `feeds/` and rewrite the database.
 pub fn rebuild(data_dir: &Path) -> io::Result<(DbInfo, Vec<ImportStats>)> {
     rebuild_to(data_dir, &db_path(data_dir))
 }
@@ -161,17 +161,17 @@ pub fn rebuild_to(data_dir: &Path, out: &Path) -> io::Result<(DbInfo, Vec<Import
     for f in files {
         match import::import_file(&f, &mut b) {
             Ok(s) => stats.push(s),
-            Err(e) => stats.push(ImportStats { source: format!("{} (Fehler: {e})", f.display()), ..Default::default() }),
+            Err(e) => stats.push(ImportStats { source: format!("{} (error: {e})", f.display()), ..Default::default() }),
         }
     }
     let info = b.write(out, now_unix()).map_err(|e| io::Error::other(e.to_string()))?;
     Ok((info, stats))
 }
 
-/// Eigene Signaturdatei in den Feed-Ordner übernehmen.
+/// Copy a custom signature file into the feed folder.
 pub fn add_custom_source(data_dir: &Path, file: &Path) -> io::Result<PathBuf> {
     if !import::is_supported(file) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Nicht unterstütztes Format (erlaubt: txt, sha256, md5, hdb, hsb, cvd, cld, zip)"));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unsupported format (allowed: txt, sha256, md5, hdb, hsb, cvd, cld, zip)"));
     }
     let feeds = feeds_dir(data_dir);
     fs::create_dir_all(&feeds)?;
@@ -189,10 +189,10 @@ mod tests {
     #[test]
     fn rebuild_from_local_feeds() {
         let d = tempfile::tempdir().unwrap();
-        let src = d.path().join("meine_liste.sha256");
+        let src = d.path().join("my_list.sha256");
         fs::write(&src, format!("{}\n", "ab".repeat(32))).unwrap();
         add_custom_source(d.path(), &src).unwrap();
-        fs::write(feeds_dir(d.path()).join("ignoriert.exe"), b"x").unwrap();
+        fs::write(feeds_dir(d.path()).join("ignored.exe"), b"x").unwrap();
         let (info, stats) = rebuild(d.path()).unwrap();
         assert_eq!(info.sha256_count, 1);
         assert_eq!(stats.len(), 1);

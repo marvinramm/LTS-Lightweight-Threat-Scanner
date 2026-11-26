@@ -1,13 +1,13 @@
-//! Kleine Hilfsfunktionen ohne externe Abhängigkeiten.
+//! Small helpers without external dependencies.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Aktuelle Zeit als Unix-Sekunden.
+/// Current time as Unix seconds.
 pub fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Bytes als Kleinbuchstaben-Hex.
+/// Bytes as lowercase hex.
 pub fn to_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -18,7 +18,7 @@ pub fn to_hex(bytes: &[u8]) -> String {
     s
 }
 
-/// Hex-String fester Länge in ein Byte-Array parsen. Groß-/Kleinschreibung egal.
+/// Parse a fixed-length hex string into a byte array (case-insensitive).
 pub fn parse_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
     let s = s.as_bytes();
     if s.len() != N * 2 {
@@ -40,8 +40,8 @@ fn nibble(c: u8) -> Option<u8> {
     }
 }
 
-/// Stabiler 64-Bit-FNV-1a-Hash (unabhängig von der Rust-Version, daher für
-/// persistente Schlüssel geeignet).
+/// Stable 64-bit FNV-1a hash (independent of the Rust version, therefore
+/// suitable for persisted keys).
 pub fn fnv1a64(data: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in data {
@@ -51,7 +51,7 @@ pub fn fnv1a64(data: &[u8]) -> u64 {
     h
 }
 
-/// Datei atomar ersetzen: erst `*.tmp` schreiben + fsync, dann umbenennen.
+/// Replace a file atomically: write `*.tmp` + fsync first, then rename.
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("tmp");
@@ -63,14 +63,14 @@ pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> 
     std::fs::rename(&tmp, path)
 }
 
-/// Hex-Literal zur Compile-Zeit in 32 Bytes umwandeln (für eingebaute Signaturen).
+/// Convert a hex literal into 32 bytes at compile time (for built-in signatures).
 pub const fn hex32(s: &str) -> [u8; 32] {
     const fn v(c: u8) -> u8 {
         match c {
             b'0'..=b'9' => c - b'0',
             b'a'..=b'f' => c - b'a' + 10,
             b'A'..=b'F' => c - b'A' + 10,
-            _ => panic!("ungültiges Hex-Zeichen"),
+            _ => panic!("invalid hex character"),
         }
     }
     let b = s.as_bytes();

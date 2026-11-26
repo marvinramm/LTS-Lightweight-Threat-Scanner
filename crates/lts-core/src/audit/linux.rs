@@ -1,4 +1,4 @@
-//! Linux-Härtungsprüfungen (Dateien unter /etc und /proc).
+//! Linux hardening checks (files under /etc and /proc).
 
 use super::{Finding, Severity, Status};
 use std::fs;
@@ -6,15 +6,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 const CAT_SYS: &str = "System";
-const CAT_NET: &str = "Netzwerk";
-const CAT_ACC: &str = "Konten & Anmeldung";
+const CAT_NET: &str = "Network";
+const CAT_ACC: &str = "Accounts & sign-in";
 
 pub fn checks(out: &mut Vec<Finding>) {
     out.push(aslr());
     out.extend(ssh());
     out.push(firewall());
     out.push(shadow_permissions());
-    out.extend(path_writable());
+    out.push(path_writable());
     out.push(auto_updates());
 }
 
@@ -24,14 +24,14 @@ fn read_trim(p: &str) -> Option<String> {
 
 fn aslr() -> Finding {
     match read_trim("/proc/sys/kernel/randomize_va_space").as_deref() {
-        Some("2") => Finding::new("aslr", CAT_SYS, "ASLR vollständig aktiv", Status::Pass, Severity::Medium, "Speicheradressen werden vollständig randomisiert."),
-        Some(v) => Finding::new("aslr", CAT_SYS, "ASLR eingeschränkt", Status::Fail, Severity::Medium, format!("randomize_va_space = {v} (empfohlen: 2)"))
-            .fix("`sysctl -w kernel.randomize_va_space=2` und dauerhaft in /etc/sysctl.d/ eintragen."),
-        None => Finding::new("aslr", CAT_SYS, "ASLR-Status unbekannt", Status::Info, Severity::Info, "/proc nicht lesbar."),
+        Some("2") => Finding::new("aslr", CAT_SYS, "ASLR fully enabled", Status::Pass, Severity::Medium, "Memory addresses are fully randomized."),
+        Some(v) => Finding::new("aslr", CAT_SYS, "ASLR restricted", Status::Fail, Severity::Medium, format!("randomize_va_space = {v} (recommended: 2)"))
+            .fix("`sysctl -w kernel.randomize_va_space=2` and persist it in /etc/sysctl.d/."),
+        None => Finding::new("aslr", CAT_SYS, "ASLR status unknown", Status::Info, Severity::Info, "/proc is not readable."),
     }
 }
 
-/// Effektiven Wert einer sshd-Option ermitteln (erstes Vorkommen gewinnt, wie bei sshd).
+/// Effective value of an sshd option (first occurrence wins, like in sshd).
 pub(crate) fn sshd_option(config: &str, key: &str) -> Option<String> {
     config.lines().map(str::trim).filter(|l| !l.starts_with('#')).find_map(|l| {
         let mut it = l.split_whitespace();
@@ -44,7 +44,7 @@ fn ssh() -> Vec<Finding> {
         Ok(c) => c,
         Err(_) => return vec![],
     };
-    // Include-Dateien (Debian/Ubuntu) zuerst – dort gesetzte Werte haben Vorrang
+    // Include files (Debian/Ubuntu) first – values set there take precedence
     if let Ok(rd) = fs::read_dir("/etc/ssh/sshd_config.d") {
         let mut extra: Vec<_> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "conf")).collect();
         extra.sort();
@@ -57,14 +57,14 @@ fn ssh() -> Vec<Finding> {
     }
     let mut out = Vec::new();
     match sshd_option(&cfg, "PermitRootLogin").as_deref() {
-        Some("yes") => out.push(Finding::new("ssh-root", CAT_ACC, "SSH erlaubt Root-Login mit Passwort", Status::Fail, Severity::High,
-            "PermitRootLogin yes").fix("In sshd_config `PermitRootLogin no` (oder `prohibit-password`) setzen.")),
-        _ => out.push(Finding::new("ssh-root", CAT_ACC, "SSH-Root-Login eingeschränkt", Status::Pass, Severity::High, "Kein Root-Login mit Passwort.")),
+        Some("yes") => out.push(Finding::new("ssh-root", CAT_ACC, "SSH allows root login with password", Status::Fail, Severity::High,
+            "PermitRootLogin yes").fix("Set `PermitRootLogin no` (or `prohibit-password`) in sshd_config.")),
+        _ => out.push(Finding::new("ssh-root", CAT_ACC, "SSH root login restricted", Status::Pass, Severity::High, "No root login with password.")),
     }
     match sshd_option(&cfg, "PasswordAuthentication").as_deref() {
-        Some("no") => out.push(Finding::new("ssh-pw", CAT_ACC, "SSH nur mit Schlüsseln", Status::Pass, Severity::Medium, "Passwort-Anmeldung deaktiviert.")),
-        _ => out.push(Finding::new("ssh-pw", CAT_ACC, "SSH erlaubt Passwort-Anmeldung", Status::Warn, Severity::Medium,
-            "Passwörter können per Brute-Force angegriffen werden.").fix("Schlüssel einrichten und `PasswordAuthentication no` setzen.")),
+        Some("no") => out.push(Finding::new("ssh-pw", CAT_ACC, "SSH key authentication only", Status::Pass, Severity::Medium, "Password login disabled.")),
+        _ => out.push(Finding::new("ssh-pw", CAT_ACC, "SSH allows password login", Status::Warn, Severity::Medium,
+            "Passwords can be brute-forced.").fix("Set up keys and set `PasswordAuthentication no`.")),
     }
     out
 }
@@ -76,24 +76,24 @@ fn firewall() -> Finding {
         || Path::new("/etc/systemd/system/multi-user.target.wants/nftables.service").exists();
     if ufw || firewalld || nft {
         let which = [(ufw, "ufw"), (firewalld, "firewalld"), (nft, "nftables")].iter().filter(|x| x.0).map(|x| x.1).collect::<Vec<_>>().join(", ");
-        Finding::new("firewall", CAT_NET, "Firewall aktiviert", Status::Pass, Severity::Medium, format!("Aktiv: {which}"))
+        Finding::new("firewall", CAT_NET, "Firewall enabled", Status::Pass, Severity::Medium, format!("Active: {which}"))
     } else {
-        Finding::new("firewall", CAT_NET, "Keine aktive Firewall erkannt", Status::Warn, Severity::Medium,
-            "Weder ufw, firewalld noch nftables sind beim Systemstart aktiviert.")
-            .fix("z. B. `sudo ufw enable` (Ubuntu/Debian) oder `sudo systemctl enable --now firewalld` (Fedora).")
+        Finding::new("firewall", CAT_NET, "No active firewall detected", Status::Warn, Severity::Medium,
+            "Neither ufw, firewalld nor nftables is enabled at boot.")
+            .fix("e.g. `sudo ufw enable` (Ubuntu/Debian) or `sudo systemctl enable --now firewalld` (Fedora).")
     }
 }
 
 fn shadow_permissions() -> Finding {
     match fs::metadata("/etc/shadow") {
-        Ok(m) if m.permissions().mode() & 0o004 != 0 => Finding::new("shadow", CAT_ACC, "/etc/shadow ist für alle lesbar", Status::Fail, Severity::Critical,
-            format!("Rechte: {:o}", m.permissions().mode() & 0o777)).fix("`sudo chmod 640 /etc/shadow`"),
-        Ok(_) => Finding::new("shadow", CAT_ACC, "Passwort-Hashes geschützt", Status::Pass, Severity::Critical, "/etc/shadow ist nicht für alle lesbar."),
-        Err(_) => Finding::new("shadow", CAT_ACC, "/etc/shadow nicht prüfbar", Status::Info, Severity::Info, "Datei nicht vorhanden."),
+        Ok(m) if m.permissions().mode() & 0o004 != 0 => Finding::new("shadow", CAT_ACC, "/etc/shadow is world-readable", Status::Fail, Severity::Critical,
+            format!("Permissions: {:o}", m.permissions().mode() & 0o777)).fix("`sudo chmod 640 /etc/shadow`"),
+        Ok(_) => Finding::new("shadow", CAT_ACC, "Password hashes protected", Status::Pass, Severity::Critical, "/etc/shadow is not world-readable."),
+        Err(_) => Finding::new("shadow", CAT_ACC, "/etc/shadow not checkable", Status::Info, Severity::Info, "File not present."),
     }
 }
 
-fn path_writable() -> Vec<Finding> {
+fn path_writable() -> Finding {
     let path = std::env::var("PATH").unwrap_or_default();
     let bad: Vec<String> = path
         .split(':')
@@ -102,10 +102,10 @@ fn path_writable() -> Vec<Finding> {
         .map(str::to_owned)
         .collect();
     if bad.is_empty() {
-        vec![Finding::new("path-ww", CAT_SYS, "PATH-Verzeichnisse geschützt", Status::Pass, Severity::High, "Kein PATH-Eintrag ist für alle beschreibbar.")]
+        Finding::new("path-ww", CAT_SYS, "PATH directories protected", Status::Pass, Severity::High, "No PATH entry is world-writable.")
     } else {
-        vec![Finding::new("path-ww", CAT_SYS, "Für alle beschreibbare Verzeichnisse im PATH", Status::Fail, Severity::High, bad.join(", "))
-            .fix("Schreibrechte entfernen (`chmod o-w <verzeichnis>`).")]
+        Finding::new("path-ww", CAT_SYS, "World-writable directories in PATH", Status::Fail, Severity::High, bad.join(", "))
+            .fix("Remove write permissions (`chmod o-w <dir>`).")
     }
 }
 
@@ -114,10 +114,10 @@ fn auto_updates() -> Finding {
     let dnf = Path::new("/etc/systemd/system/timers.target.wants/dnf-automatic.timer").exists()
         || Path::new("/etc/systemd/system/timers.target.wants/dnf-automatic-install.timer").exists();
     if apt || dnf {
-        Finding::new("auto-updates", CAT_SYS, "Automatische Sicherheitsupdates aktiv", Status::Pass, Severity::Medium, "Sicherheitsupdates werden automatisch installiert.")
+        Finding::new("auto-updates", CAT_SYS, "Automatic security updates enabled", Status::Pass, Severity::Medium, "Security updates are installed automatically.")
     } else {
-        Finding::new("auto-updates", CAT_SYS, "Keine automatischen Sicherheitsupdates erkannt", Status::Warn, Severity::Medium,
-            "Updates müssen manuell eingespielt werden.")
+        Finding::new("auto-updates", CAT_SYS, "No automatic security updates detected", Status::Warn, Severity::Medium,
+            "Updates have to be installed manually.")
             .fix("Debian/Ubuntu: `sudo apt install unattended-upgrades && sudo dpkg-reconfigure unattended-upgrades`; Fedora: dnf-automatic.")
     }
 }

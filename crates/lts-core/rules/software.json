@@ -1,59 +1,59 @@
 {
-  "_hinweis": "Bekannte verwundbare oder nicht mehr unterstützte Software. 'fixed_in' = erste sichere Version; null = jede Version betroffen (End-of-Life). Regelmäßig pflegen!",
+  "_note": "Known vulnerable or unsupported software. 'fixed_in' = first safe version; null = every version affected (end of life). Keep this list up to date!",
   "rules": [
     {
       "id": "winrar-cve-2025-8088",
       "match": "winrar",
       "fixed_in": "7.13",
       "severity": "high",
-      "title": "WinRAR mit aktiv ausgenutzter Pfad-Traversal-Lücke",
+      "title": "WinRAR with an actively exploited path traversal vulnerability",
       "cve": ["CVE-2025-8088", "CVE-2025-6218", "CVE-2023-38831"],
-      "remediation": "WinRAR auf Version 7.13 oder neuer aktualisieren (win-rar.com). WinRAR hat keine automatische Update-Funktion."
+      "remediation": "Update WinRAR to 7.13 or newer (win-rar.com). WinRAR has no automatic updater."
     },
     {
       "id": "7zip-cve-2025-11001",
       "match": "7-zip",
       "fixed_in": "25.00",
       "severity": "medium",
-      "title": "7-Zip mit bekannten Schwachstellen (Mark-of-the-Web-Umgehung, Pfad-Traversal)",
+      "title": "7-Zip with known vulnerabilities (Mark-of-the-Web bypass, path traversal)",
       "cve": ["CVE-2025-11001", "CVE-2025-11002", "CVE-2025-0411"],
-      "remediation": "7-Zip auf Version 25.00 oder neuer aktualisieren (7-zip.org)."
+      "remediation": "Update 7-Zip to 25.00 or newer (7-zip.org)."
     },
     {
       "id": "putty-cve-2024-31497",
       "match": "putty",
       "fixed_in": "0.81",
       "severity": "high",
-      "title": "PuTTY: privater NIST-P521-Schlüssel kann rekonstruiert werden",
+      "title": "PuTTY: NIST P-521 private keys can be recovered",
       "cve": ["CVE-2024-31497"],
-      "remediation": "PuTTY auf 0.81 oder neuer aktualisieren und betroffene P521-Schlüssel ersetzen."
+      "remediation": "Update PuTTY to 0.81 or newer and replace affected P-521 keys."
     },
     {
       "id": "flash-eol",
       "match": "adobe flash player",
       "fixed_in": null,
       "severity": "high",
-      "title": "Adobe Flash Player ist seit 2020 eingestellt",
+      "title": "Adobe Flash Player was discontinued in 2020",
       "cve": [],
-      "remediation": "Adobe Flash Player vollständig deinstallieren."
+      "remediation": "Uninstall Adobe Flash Player completely."
     },
     {
       "id": "python2-eol",
       "match": "python 2.",
       "fixed_in": null,
       "severity": "medium",
-      "title": "Python 2 erhält seit 2020 keine Sicherheitsupdates mehr",
+      "title": "Python 2 has not received security updates since 2020",
       "cve": [],
-      "remediation": "Auf eine aktuelle Python-3-Version umsteigen und Python 2 deinstallieren."
+      "remediation": "Migrate to a current Python 3 release and uninstall Python 2."
     },
     {
       "id": "quicktime-eol",
       "match": "quicktime",
       "fixed_in": null,
       "severity": "medium",
-      "title": "Apple QuickTime für Windows wird nicht mehr unterstützt",
+      "title": "Apple QuickTime for Windows is no longer supported",
       "cve": ["CVE-2016-0951", "CVE-2016-1015"],
-      "remediation": "QuickTime für Windows deinstallieren."
+      "remediation": "Uninstall QuickTime for Windows."
     }
   ]
 }

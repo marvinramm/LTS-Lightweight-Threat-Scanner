@@ -1,4 +1,4 @@
-//! Gemeinsame Einstellungen für CLI und Desktop-App (`config.json`).
+//! Settings shared by the CLI and the desktop app (`config.json`).
 
 use crate::scanner::ScanProfile;
 use serde::{Deserialize, Serialize};
@@ -7,21 +7,21 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Standard-Scanprofil.
+    /// Default scan profile.
     pub profile: ScanProfile,
-    /// Dateien über dieser Größe werden übersprungen (MB).
+    /// Files larger than this are skipped (MB).
     pub max_file_size_mb: u64,
-    /// Namens-Heuristiken aktivieren.
+    /// Enable file-name heuristics.
     pub heuristics: bool,
-    /// Zusätzliche, vom Nutzer gewählte Ausnahmen.
+    /// Additional user-defined exclusions.
     pub excludes: Vec<PathBuf>,
-    /// Optionaler abuse.ch Auth-Key (kostenlos unter auth.abuse.ch).
+    /// Optional abuse.ch Auth-Key (free at auth.abuse.ch).
     pub abuse_ch_auth_key: Option<String>,
-    /// Optionaler eigener ClamAV-Mirror (z. B. via `cvdupdate serve`).
+    /// Optional private ClamAV mirror (e.g. via `cvdupdate serve`).
     pub clamav_mirror: Option<String>,
-    /// Beim Start der App Datenbanken aktualisieren, wenn älter als 24 h.
+    /// Update the databases on app start if they are older than 24 h.
     pub auto_update: bool,
-    /// UI-Animationen (werden zusätzlich durch „Bewegung reduzieren“ des OS gedämpft).
+    /// UI animations (additionally suppressed by the OS "reduce motion" setting).
     pub animations: bool,
 }
 

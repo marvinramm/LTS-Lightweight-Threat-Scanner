@@ -1,14 +1,14 @@
 <script lang="ts">
-  // Ring mit Sicherheitswert. Animiert einmalig per stroke-dashoffset-Transition.
+  // Security score ring. Animates once via a stroke-dashoffset transition.
   import { onMount } from 'svelte';
 
-  let { score = null, size = 180, label = 'Sicherheitswert' }: { score?: number | null; size?: number; label?: string } = $props();
+  let { score = null, size = 180, label = 'Security score' }: { score?: number | null; size?: number; label?: string } = $props();
 
   const r = 70;
   const c = 2 * Math.PI * r;
   let shown = $state(0);
   onMount(() => {
-    // erst nach dem ersten Frame setzen, damit die Transition greift
+    // set after the first frame so the transition kicks in
     requestAnimationFrame(() => (shown = score ?? 0));
   });
   $effect(() => {

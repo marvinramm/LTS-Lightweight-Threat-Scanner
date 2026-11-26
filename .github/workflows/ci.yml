@@ -17,7 +17,7 @@ jobs:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -26,19 +26,20 @@ jobs:
         run: cargo test -p lts-core -p lts-cli
       - name: Clippy
         run: cargo clippy -p lts-core -p lts-cli --all-targets -- -D warnings
-      - name: Audit auf dem Runner ausführen
-        run: cargo run -q -p lts-cli -- audit
-        continue-on-error: true
+      - name: Run the audit on the runner (informational)
+        shell: bash
+        # exit code 1 = findings on the CI machine, which is expected
+        run: cargo run -q -p lts-cli -- audit || true
 
   frontend:
-    name: Oberfläche
+    name: Frontend
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -48,19 +49,19 @@ jobs:
       - run: npm run build
 
   app-windows:
-    name: Desktop-App (Windows)
+    name: Desktop app (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: npm ci
         working-directory: app
-      - name: App bauen (ohne Installer)
+      - name: Build the app (without installer)
         run: npx tauri build --no-bundle
         working-directory: app

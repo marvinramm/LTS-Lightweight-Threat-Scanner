@@ -1,13 +1,13 @@
-//! Persistenter Hash-Cache für inkrementelle Scans.
+//! Persistent hash cache for incremental scans.
 //!
-//! Für unveränderte Dateien (gleiche Größe + Änderungszeit) wird der gespeicherte
-//! Hash wiederverwendet, statt die Datei erneut zu lesen. Weil der *Hash* und nicht
-//! das *Ergebnis* gespeichert wird, bleibt der Cache auch nach einem
-//! Datenbank-Update gültig: Neue Signaturen werden trotzdem sofort erkannt.
+//! For unchanged files (same size + modification time) the stored hash is reused
+//! instead of reading the file again. Because the *hash* rather than the *verdict*
+//! is stored, the cache stays valid across database updates: new signatures are
+//! still detected immediately.
 //!
-//! Gecacht werden nur Dateien ab [`MIN_CACHED_SIZE`] – bei kleinen Dateien ist
-//! das Lesen kaum teurer als der Cache-Eintrag, aber große Dateien machen den
-//! Großteil der gelesenen Bytes aus.
+//! Only files of at least [`MIN_CACHED_SIZE`] are cached – reading a small file
+//! costs about as much as a cache entry, while large files make up most of the
+//! bytes read.
 
 use crate::util::fnv1a64;
 use std::collections::HashMap;
@@ -17,9 +17,9 @@ use std::path::Path;
 
 const MAGIC: &[u8; 8] = b"LTSCACH1";
 const REC_LEN: usize = 8 + 8 + 8 + 1 + 32 + 16;
-/// Dateien unterhalb dieser Größe werden nicht gecacht.
+/// Files below this size are not cached.
 pub const MIN_CACHED_SIZE: u64 = 128 * 1024;
-/// Obergrenze, damit der Cache nicht unbegrenzt wächst (~80 MB auf der Platte).
+/// Upper bound so the cache does not grow forever (~80 MB on disk).
 pub const MAX_ENTRIES: usize = 1_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +44,7 @@ impl HashCache {
         Self::default()
     }
 
-    /// Cache laden; bei fehlender oder beschädigter Datei leer starten.
+    /// Load the cache; start empty if the file is missing or corrupt.
     pub fn load(path: &Path) -> Self {
         Self::try_load(path).unwrap_or_default()
     }
@@ -82,7 +82,7 @@ impl HashCache {
         self.map.is_empty()
     }
 
-    /// Eintrag liefern, wenn Größe und Änderungszeit übereinstimmen.
+    /// Return the entry if size and modification time match.
     pub fn get(&self, key: u64, size: u64, mtime: i64) -> Option<&CacheEntry> {
         self.map.get(&key).filter(|e| e.size == size && e.mtime == mtime)
     }
@@ -134,11 +134,11 @@ mod tests {
         let c2 = HashCache::load(&p);
         assert_eq!(c2.len(), 2);
         assert_eq!(c2.get(k, 10, 99), Some(&e));
-        assert_eq!(c2.get(k, 11, 99), None, "Größe geändert");
-        assert_eq!(c2.get(k, 10, 100), None, "Zeitstempel geändert");
+        assert_eq!(c2.get(k, 11, 99), None, "size changed");
+        assert_eq!(c2.get(k, 10, 100), None, "timestamp changed");
         assert_eq!(c2.get(1, 1, 1).unwrap().md5, None);
 
-        std::fs::write(&p, b"kaputt").unwrap();
+        std::fs::write(&p, b"broken").unwrap();
         assert!(HashCache::load(&p).is_empty());
     }
 }

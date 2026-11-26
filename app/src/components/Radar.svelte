@@ -1,14 +1,14 @@
 <script lang="ts">
-  // Radar-Animation während des Scans.
-  // Ausschließlich transform/opacity → läuft vollständig auf dem Compositor-Thread.
+  // Radar animation during a scan.
+  // transform/opacity only → runs entirely on the compositor thread.
   import type { Snippet } from 'svelte';
 
   let { active = true, paused = false, blips = 0, children }: { active?: boolean; paused?: boolean; blips?: number; children?: Snippet } = $props();
 
-  // deterministische „Zufalls“-Positionen für Fund-Markierungen
+  // deterministic "random" positions for detection markers
   const pos = (i: number) => {
     const a = (i * 137.508 * Math.PI) / 180;
-    // nur im äußeren Ring, damit die Zahl in der Mitte lesbar bleibt
+    // outer ring only, so the number in the centre stays readable
     const d = 31 + ((i * 53) % 13);
     return { x: 50 + Math.cos(a) * d, y: 50 + Math.sin(a) * d };
   };

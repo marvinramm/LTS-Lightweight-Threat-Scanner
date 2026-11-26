@@ -10,14 +10,14 @@
   let custom = $state<string[]>([]);
 
   const kinds: { id: ScanKind; title: string; text: string; icon: string }[] = [
-    { id: 'quick', title: 'Schnellscan', text: 'Downloads, Desktop, Temp & Autostart – die häufigsten Infektionsorte.', icon: 'bolt' },
-    { id: 'full', title: 'Vollständig', text: 'Alle lokalen Laufwerke. Wiederholte Scans sind dank Hash-Cache sehr schnell.', icon: 'scan' },
-    { id: 'custom', title: 'Benutzerdefiniert', text: 'Bestimmte Ordner oder Laufwerke prüfen, z. B. einen USB-Stick.', icon: 'folder' },
+    { id: 'quick', title: 'Quick scan', text: 'Downloads, Desktop, Temp & startup folders – the most common infection spots.', icon: 'bolt' },
+    { id: 'full', title: 'Full scan', text: 'All local drives. Repeated scans are very fast thanks to the hash cache.', icon: 'scan' },
+    { id: 'custom', title: 'Custom', text: 'Check specific folders or drives, e.g. a USB stick.', icon: 'folder' },
   ];
   const profiles: { id: Profile; icon: string; text: string }[] = [
-    { id: 'eco', icon: 'leaf', text: '1 Thread, niedrigste Priorität – unbemerkbar nebenbei.' },
-    { id: 'balanced', icon: 'gauge', text: 'Halbe Kernzahl, Hintergrundpriorität – empfohlen.' },
-    { id: 'turbo', icon: 'bolt', text: 'Alle Kerne, normale Priorität – maximale Geschwindigkeit.' },
+    { id: 'eco', icon: 'leaf', text: '1 thread, lowest priority – unnoticeable in the background.' },
+    { id: 'balanced', icon: 'gauge', text: 'Half the cores, background priority – recommended.' },
+    { id: 'turbo', icon: 'bolt', text: 'All cores, normal priority – maximum speed.' },
   ];
 
   const p = $derived(app.scan.progress);
@@ -32,7 +32,7 @@
   }
 
   async function pickFolders() {
-    const sel = await open({ directory: true, multiple: true, title: 'Ordner zum Scannen wählen' });
+    const sel = await open({ directory: true, multiple: true, title: 'Choose folders to scan' });
     if (!sel) return;
     const list = Array.isArray(sel) ? sel : [sel];
     custom = [...new Set([...custom, ...list])];
@@ -45,80 +45,80 @@
   async function quarantine(list: Detection[]) {
     const res = await api.quarantine(list.map((d) => ({ path: d.path, name: d.name })));
     for (const d of list) if (!res.failed.some((f) => f.startsWith(d.path))) app.scan.handled[key(d)] = 'quarantined';
-    if (res.moved.length) toast('ok', `${res.moved.length} Datei(en) in Quarantäne verschoben.`);
-    if (res.failed.length) toast('error', `Fehlgeschlagen: ${res.failed[0]}`, 8000);
+    if (res.moved.length) toast('ok', `${res.moved.length} file(s) moved to quarantine.`);
+    if (res.failed.length) toast('error', `Failed: ${res.failed[0]}`, 8000);
     refreshOverview();
   }
 
-  const kindLabel = { signature: 'Malware', heuristic: 'Verdächtig', test: 'Testdatei' };
+  const kindLabel = { signature: 'Malware', heuristic: 'Suspicious', test: 'Test file' };
   const kindTone = { signature: 'danger', heuristic: 'warn', test: 'info' };
 </script>
 
 <header class="row between head">
   <div>
-    <h1>Scannen</h1>
-    <p class="muted">Dateien mit aktuellen Malware-Datenbanken abgleichen</p>
+    <h1>Scan</h1>
+    <p class="muted">Check files against up-to-date malware databases</p>
   </div>
   {#if !running && app.scan.summary}
-    <button class="btn" onclick={() => (app.scan.summary = null, app.scan.detections = [])}><Icon name="refresh" /> Neuer Scan</button>
+    <button class="btn" onclick={() => (app.scan.summary = null, app.scan.detections = [])}><Icon name="refresh" /> New scan</button>
   {/if}
 </header>
 
 {#if running}
-  <!-- ───────── Laufender Scan ───────── -->
+  <!-- ───────── Running scan ───────── -->
   <section class="card live">
     <Radar active={true} paused={p?.paused ?? false} blips={app.scan.detections.length}>
       <strong class="big">{num(p?.files_scanned ?? 0)}</strong>
-      <span class="faint small">Dateien geprüft</span>
+      <span class="faint small">files checked</span>
     </Radar>
 
     <div class="live-info">
       <div class="row between">
-        <h2>{p?.paused ? 'Pausiert' : kinds.find((k) => k.id === app.scan.kind)?.title + ' läuft …'}</h2>
+        <h2>{p?.paused ? 'Paused' : kinds.find((k) => k.id === app.scan.kind)?.title + ' running …'}</h2>
         <span class="chip neutral">{profileLabel[app.settings?.profile ?? 'balanced']}</span>
       </div>
 
       <div class="bar" class:indeterminate={!p?.walking_done}>
         <i style:transform={p?.walking_done ? `scaleX(${fraction})` : undefined}></i>
       </div>
-      <p class="path mono faint" title={p?.current_path}>{p?.current_path || 'Suche Dateien …'}</p>
+      <p class="path mono faint" title={p?.current_path}>{p?.current_path || 'Looking for files …'}</p>
 
       <div class="stats">
-        <div><span class="faint small">Gefunden</span><strong>{num(p?.files_discovered ?? 0)}</strong></div>
-        <div><span class="faint small">Gelesen</span><strong>{bytes(p?.bytes_read ?? 0)}</strong></div>
-        <div><span class="faint small">Durchsatz</span><strong>{bytes(rate)}/s</strong></div>
-        <div><span class="faint small">Aus Cache</span><strong>{num(p?.files_from_cache ?? 0)}</strong></div>
-        <div><span class="faint small">Dauer</span><strong>{duration(p?.elapsed_ms ?? 0)}</strong></div>
-        <div class:alert={(p?.threats ?? 0) > 0}><span class="faint small">Funde</span><strong>{p?.threats ?? 0}</strong></div>
+        <div><span class="faint small">Discovered</span><strong>{num(p?.files_discovered ?? 0)}</strong></div>
+        <div><span class="faint small">Read</span><strong>{bytes(p?.bytes_read ?? 0)}</strong></div>
+        <div><span class="faint small">Throughput</span><strong>{bytes(rate)}/s</strong></div>
+        <div><span class="faint small">From cache</span><strong>{num(p?.files_from_cache ?? 0)}</strong></div>
+        <div><span class="faint small">Duration</span><strong>{duration(p?.elapsed_ms ?? 0)}</strong></div>
+        <div class:alert={(p?.threats ?? 0) > 0}><span class="faint small">Detections</span><strong>{p?.threats ?? 0}</strong></div>
       </div>
 
       <div class="row">
         {#if p?.paused}
-          <button class="btn" onclick={() => api.controlScan('resume')}><Icon name="play" /> Fortsetzen</button>
+          <button class="btn" onclick={() => api.controlScan('resume')}><Icon name="play" /> Resume</button>
         {:else}
-          <button class="btn" onclick={() => api.controlScan('pause')}><Icon name="pause" /> Pausieren</button>
+          <button class="btn" onclick={() => api.controlScan('pause')}><Icon name="pause" /> Pause</button>
         {/if}
-        <button class="btn danger" onclick={() => api.controlScan('cancel')}><Icon name="stop" /> Abbrechen</button>
+        <button class="btn danger" onclick={() => api.controlScan('cancel')}><Icon name="stop" /> Cancel</button>
       </div>
     </div>
   </section>
 {:else if app.scan.summary}
-  <!-- ───────── Ergebnis ───────── -->
+  <!-- ───────── Result ───────── -->
   {@const s = app.scan.summary}
   <section class="card result {threats ? 'bad' : 'good'}">
     <div class="badge"><Icon name={threats ? 'alert' : 'check'} size={30} stroke={2.4} /></div>
     <div>
       <h2>
-        {#if s.cancelled}Scan abgebrochen{:else if threats}{threats} Bedrohung(en) gefunden{:else}Keine Bedrohungen gefunden{/if}
+        {#if s.cancelled}Scan cancelled{:else if threats}{threats} threat(s) found{:else}No threats found{/if}
       </h2>
       <p class="muted">
-        {num(s.files_scanned)} Dateien in {duration(s.duration_ms)} · {bytes(s.bytes_read)} gelesen ·
-        {num(s.files_from_cache)} aus Cache · {num(s.files_skipped)} übersprungen · {s.threads} Thread(s)
+        {num(s.files_scanned)} files in {duration(s.duration_ms)} · {bytes(s.bytes_read)} read ·
+        {num(s.files_from_cache)} from cache · {num(s.files_skipped)} skipped · {s.threads} thread(s)
       </p>
     </div>
   </section>
 {:else}
-  <!-- ───────── Einrichtung ───────── -->
+  <!-- ───────── Setup ───────── -->
   <section class="kinds stagger">
     {#each kinds as k, i (k.id)}
       <button class="card kind" class:on={kind === k.id} style="--i:{i}" onclick={() => (kind = k.id)}>
@@ -132,25 +132,25 @@
   {#if kind === 'custom'}
     <section class="card folders enter">
       <div class="row between">
-        <h3>Ordner</h3>
-        <button class="btn sm" onclick={pickFolders}><Icon name="plus" size={16} /> Ordner hinzufügen</button>
+        <h3>Folders</h3>
+        <button class="btn sm" onclick={pickFolders}><Icon name="plus" size={16} /> Add folder</button>
       </div>
       {#each custom as c (c)}
         <div class="row folder"><Icon name="folder" size={16} /><span class="mono">{c}</span><span class="spacer"></span>
-          <button class="btn ghost sm" aria-label="Entfernen" onclick={() => (custom = custom.filter((x) => x !== c))}><Icon name="x" size={14} /></button>
+          <button class="btn ghost sm" aria-label="Remove" onclick={() => (custom = custom.filter((x) => x !== c))}><Icon name="x" size={14} /></button>
         </div>
       {:else}
-        <p class="faint small">Noch keine Ordner gewählt.</p>
+        <p class="faint small">No folders selected yet.</p>
       {/each}
     </section>
   {/if}
 
   <section class="card setup">
     <div>
-      <h3>Leistungsprofil</h3>
+      <h3>Performance profile</h3>
       <p class="faint small">{profiles.find((x) => x.id === (app.settings?.profile ?? 'balanced'))?.text}</p>
     </div>
-    <div class="seg" role="radiogroup" aria-label="Leistungsprofil">
+    <div class="seg" role="radiogroup" aria-label="Performance profile">
       {#each profiles as pr (pr.id)}
         <button class:on={app.settings?.profile === pr.id} role="radio" aria-checked={app.settings?.profile === pr.id} onclick={() => setProfile(pr.id)}>
           <Icon name={pr.icon} size={16} />{profileLabel[pr.id]}
@@ -159,7 +159,7 @@
     </div>
     <span class="spacer"></span>
     <button class="btn primary lg" disabled={kind === 'custom' && custom.length === 0} onclick={() => startScan(kind, kind === 'custom' ? custom : undefined)}>
-      <Icon name="play" /> Scan starten
+      <Icon name="play" /> Start scan
     </button>
   </section>
 {/if}
@@ -167,10 +167,10 @@
 {#if app.scan.detections.length}
   <section class="card detections">
     <div class="row between">
-      <h2>Funde <span class="faint">({app.scan.detections.length})</span></h2>
+      <h2>Detections <span class="faint">({app.scan.detections.length})</span></h2>
       {#if visible.some((d) => d.kind !== 'heuristic') && !running}
         <button class="btn danger sm" onclick={() => quarantine(visible.filter((d) => d.kind !== 'heuristic'))}>
-          <Icon name="quarantine" size={15} /> Alle Malware in Quarantäne
+          <Icon name="quarantine" size={15} /> Quarantine all malware
         </button>
       {/if}
     </div>
@@ -185,10 +185,10 @@
             {#if d.reason}<span class="small muted">{d.reason}</span>{/if}
           </div>
           {#if h}
-            <span class="chip {h === 'quarantined' ? 'ok' : 'neutral'}">{h === 'quarantined' ? 'In Quarantäne' : 'Ignoriert'}</span>
+            <span class="chip {h === 'quarantined' ? 'ok' : 'neutral'}">{h === 'quarantined' ? 'Quarantined' : 'Ignored'}</span>
           {:else if !running}
-            <button class="btn sm" onclick={() => quarantine([d])}>Quarantäne</button>
-            <button class="btn ghost sm" onclick={() => (app.scan.handled[key(d)] = 'ignored')}>Ignorieren</button>
+            <button class="btn sm" onclick={() => quarantine([d])}>Quarantine</button>
+            <button class="btn ghost sm" onclick={() => (app.scan.handled[key(d)] = 'ignored')}>Ignore</button>
           {/if}
         </li>
       {/each}

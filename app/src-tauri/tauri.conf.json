@@ -28,15 +28,32 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": [
+      "nsis",
+      "msi"
+    ],
     "publisher": "Marvin Ramm",
     "category": "Utility",
-    "shortDescription": "Ressourcenschonender Malware- und Schwachstellenscanner",
-    "longDescription": "LTS durchsucht Dateien mit aktuellen Threat-Intelligence-Datenbanken und prüft das System auf unsichere Einstellungen – bei minimalem Ressourcenverbrauch.",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "shortDescription": "Resource-efficient malware and vulnerability scanner",
+    "longDescription": "LTS scans files against up-to-date threat-intelligence databases and checks the system for insecure settings – with minimal resource usage.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "windows": {
-      "webviewInstallMode": { "type": "embedBootstrapper" },
-      "nsis": { "installMode": "currentUser", "languages": ["German", "English"] }
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "English",
+          "German"
+        ]
+      }
     }
   }
 }

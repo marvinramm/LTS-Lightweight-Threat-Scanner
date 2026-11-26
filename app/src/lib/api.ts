@@ -99,6 +99,19 @@ export interface Settings {
   clamav_mirror: string | null;
   auto_update: boolean;
   animations: boolean;
+  auto_install_updates: boolean;
+}
+
+export interface AppUpdate {
+  version: string;
+  current_version: string;
+  notes: string | null;
+  date: string | null;
+}
+
+export interface AppUpdateProgress {
+  downloaded: number;
+  total: number | null;
 }
 
 export interface ImportStats {
@@ -157,4 +170,7 @@ export const api = {
   settings: () => backend.invoke<Settings>('get_settings'),
   saveSettings: (settings: Settings) => backend.invoke<void>('save_settings', { settings }),
   paths: () => backend.invoke<Paths>('get_paths'),
+  checkAppUpdate: () => backend.invoke<AppUpdate | null>('check_app_update'),
+  installAppUpdate: () => backend.invoke<void>('install_app_update'),
+  appUpdate: () => backend.invoke<AppUpdate | null>('get_app_update'),
 };

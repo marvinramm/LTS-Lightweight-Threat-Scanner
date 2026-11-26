@@ -1,4 +1,4 @@
-// Typisierte Brücke zum Rust-Backend (Tauri-Commands und -Events).
+// Typed bridge to the Rust backend (Tauri commands and events).
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
@@ -123,7 +123,7 @@ export interface Paths {
   full_scan: string[];
 }
 
-/** Austauschbares Backend (echtes Tauri oder Mock für die Browser-Vorschau). */
+/** Swappable backend (real Tauri or a mock for the browser preview). */
 export interface Backend {
   invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
   listen<T>(event: string, cb: (payload: T) => void): Promise<() => void>;

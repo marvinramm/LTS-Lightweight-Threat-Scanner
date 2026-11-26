@@ -1,9 +1,9 @@
-//! Tauri-Backend: verbindet die Oberfläche mit `lts-core`.
+//! Tauri backend: connects the UI with `lts-core`.
 //!
-//! Ressourcen-Prinzipien:
-//! - Lange Aufgaben (Scan, Update, Audit) laufen in eigenen Threads, nie im UI-Thread.
-//! - Fortschritt wird von der Engine bereits auf 4 Events/s gedrosselt.
-//! - Im Leerlauf läuft keinerlei Hintergrundarbeit.
+//! Resource principles:
+//! - Long-running tasks (scan, update, audit) run on their own threads, never on the UI thread.
+//! - Progress is already throttled to 4 events/s by the engine.
+//! - No background work at all while idle.
 
 use lts_core::audit::{self, AuditReport};
 use lts_core::config::Settings;
@@ -50,7 +50,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 }
 
 fn open_db(path: &Path) -> SignatureDb {
-    // Ein beim letzten Update nicht mehr ersetzbares Zwischenergebnis übernehmen
+    // Adopt a database from the last update that could not be swapped in at the time
     let pending = path.with_extension("ltsdb.new");
     if pending.exists() {
         let _ = std::fs::rename(&pending, path);
@@ -58,7 +58,7 @@ fn open_db(path: &Path) -> SignatureDb {
     SignatureDb::open(path).unwrap_or_else(|_| SignatureDb::empty())
 }
 
-// ───────────────────────────── Übersicht ─────────────────────────────
+// ───────────────────────────── Overview ─────────────────────────────
 
 #[derive(Serialize)]
 struct Overview {
@@ -111,7 +111,7 @@ fn start_scan(
 ) -> CmdResult<()> {
     let mut slot = state.scan.lock().map_err(err)?;
     if slot.is_some() {
-        return Err("Es läuft bereits ein Scan.".into());
+        return Err("A scan is already running.".into());
     }
     let roots = match kind {
         ScanKind::Quick => paths::quick_scan_paths(),
@@ -119,7 +119,7 @@ fn start_scan(
         ScanKind::Custom => paths.unwrap_or_default(),
     };
     if roots.is_empty() {
-        return Err("Keine Pfade zum Scannen ausgewählt.".into());
+        return Err("No paths selected for scanning.".into());
     }
     let settings = state.settings.lock().map_err(err)?.clone();
     let mut opts = ScanOptions::new(roots);
@@ -169,7 +169,7 @@ fn control_scan(state: State<'_, AppState>, action: String) -> CmdResult<()> {
             c.resume();
             c.cancel()
         }
-        _ => return Err("Unbekannte Aktion".into()),
+        _ => return Err("Unknown action".into()),
     }
     Ok(())
 }
@@ -211,7 +211,7 @@ fn get_last_audit(state: State<'_, AppState>) -> Option<AuditReport> {
     state.last_audit.lock().ok().and_then(|g| g.clone())
 }
 
-// ───────────────────────────── Datenbank ─────────────────────────────
+// ───────────────────────────── Database ─────────────────────────────
 
 #[derive(Serialize, Clone)]
 struct UpdateDone {
@@ -223,10 +223,10 @@ struct UpdateDone {
 #[tauri::command]
 fn update_db(app: AppHandle, state: State<'_, AppState>, import: Option<PathBuf>) -> CmdResult<()> {
     if state.is_scanning() {
-        return Err("Während eines Scans kann die Datenbank nicht aktualisiert werden.".into());
+        return Err("The database cannot be updated while a scan is running.".into());
     }
     if state.updating.swap(true, Ordering::SeqCst) {
-        return Err("Die Aktualisierung läuft bereits.".into());
+        return Err("An update is already running.".into());
     }
     let s = state.settings.lock().map_err(err)?.clone();
     let cfg = UpdateConfig {
@@ -269,7 +269,7 @@ fn run_update(app: &AppHandle, cfg: &UpdateConfig, import: Option<&Path>) -> Res
     let pending = final_path.with_extension("ltsdb.new");
     let (info, sources) = update::rebuild_to(&cfg.data_dir, &pending).map_err(err)?;
 
-    // Alte Datenbank schließen (Windows sperrt gemappte Dateien), ersetzen, neu öffnen.
+    // Close the old database (Windows locks mapped files), replace it, reopen.
     let mut guard = state.db.write().map_err(err)?;
     *guard = Arc::new(SignatureDb::empty());
     let replaced = std::fs::rename(&pending, &final_path).is_ok();
@@ -277,12 +277,12 @@ fn run_update(app: &AppHandle, cfg: &UpdateConfig, import: Option<&Path>) -> Res
     *guard = Arc::new(SignatureDb::open(path).map_err(err)?);
     drop(guard);
     if !replaced {
-        errors.push("Datenbank wird nach dem nächsten Neustart übernommen.".into());
+        errors.push("The new database will be used after the next restart.".into());
     }
     Ok(UpdateDone { info, errors, sources })
 }
 
-/// Beim Start automatisch aktualisieren, wenn die Datenbank fehlt oder > 24 h alt ist.
+/// Update automatically on start if the database is missing or older than 24 h.
 fn maybe_auto_update(app: &AppHandle) {
     let state = app.state::<AppState>();
     let auto = state.settings.lock().map(|s| s.auto_update).unwrap_or(false);
@@ -292,7 +292,7 @@ fn maybe_auto_update(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        // Start der Oberfläche nicht ausbremsen
+        // don't slow down the UI start-up
         std::thread::sleep(std::time::Duration::from_secs(8));
         let state = app.state::<AppState>();
         if update_db(app.clone(), state, None).is_ok() {
@@ -301,7 +301,7 @@ fn maybe_auto_update(app: &AppHandle) {
     });
 }
 
-// ───────────────────────────── Quarantäne ─────────────────────────────
+// ───────────────────────────── Quarantine ─────────────────────────────
 
 #[derive(Deserialize)]
 struct QuarantineRequest {
@@ -343,7 +343,7 @@ fn delete_quarantine(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     state.quarantine().delete(&id).map_err(err)
 }
 
-// ───────────────────────────── Einstellungen ─────────────────────────────
+// ───────────────────────────── Settings ─────────────────────────────
 
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
@@ -404,5 +404,5 @@ pub fn run() {
             get_paths,
         ])
         .run(tauri::generate_context!())
-        .expect("Fehler beim Starten von LTS");
+        .expect("error while starting LTS");
 }

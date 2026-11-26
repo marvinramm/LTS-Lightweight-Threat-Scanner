@@ -1,4 +1,4 @@
-// Globaler App-Zustand (Svelte 5 Runes). Event-Listener werden genau einmal registriert.
+// Global app state (Svelte 5 runes). Event listeners are registered exactly once.
 import {
   api,
   on,
@@ -76,7 +76,7 @@ export async function init() {
   if (initialized) return;
   initialized = true;
 
-  // Treffer kommen schubweise – gesammelt einmal pro Frame übernehmen
+  // Detections arrive in bursts – apply them in one batch per frame
   let pending: Detection[] = [];
   let flush = 0;
   await on<Detection>('scan-threat', (d) => {
@@ -96,38 +96,38 @@ export async function init() {
     app.scan.running = false;
     app.scan.summary = s;
     const real = s.detections.filter((d) => d.kind === 'signature').length;
-    if (s.cancelled) toast('info', 'Scan abgebrochen.');
-    else if (real > 0) toast('error', `${real} Bedrohung(en) gefunden!`, 8000);
-    else if (s.detections.length > 0) toast('warn', `Scan beendet – ${s.detections.length} Hinweis(e).`);
-    else toast('ok', 'Scan beendet – keine Bedrohungen gefunden.');
+    if (s.cancelled) toast('info', 'Scan cancelled.');
+    else if (real > 0) toast('error', `${real} threat(s) found!`, 8000);
+    else if (s.detections.length > 0) toast('warn', `Scan finished – ${s.detections.length} warning(s).`);
+    else toast('ok', 'Scan finished – no threats found.');
     refreshOverview();
   });
   await on<UpdateEvent>('update-progress', (e) => {
     app.update.running = true;
     app.update.phase =
-      e.phase === 'download' ? `${e.source}: ${(e.bytes / 1048576).toFixed(1)} MB geladen` : 'Datenbank wird gebaut …';
+      e.phase === 'download' ? `${e.source}: ${(e.bytes / 1048576).toFixed(1)} MB downloaded` : 'Building database …';
   });
   await on<null>('update-started', () => {
     app.update.running = true;
-    app.update.phase = 'Automatische Aktualisierung …';
+    app.update.phase = 'Automatic update …';
   });
   await on<UpdateDone>('update-done', (d) => {
     app.update.running = false;
     app.update.phase = '';
     app.update.last = d;
     app.update.error = null;
-    if (d.errors.length) toast('warn', `Datenbank aktualisiert, mit Hinweisen: ${d.errors[0]}`, 8000);
-    else toast('ok', `Datenbank aktualisiert: ${d.info.sha256_count + d.info.md5_count} Signaturen.`);
+    if (d.errors.length) toast('warn', `Database updated with warnings: ${d.errors[0]}`, 8000);
+    else toast('ok', `Database updated: ${(d.info.sha256_count + d.info.md5_count).toLocaleString()} signatures.`);
     refreshOverview();
   });
   await on<string>('update-error', (e) => {
     app.update.running = false;
     app.update.phase = '';
     app.update.error = e;
-    toast('error', `Aktualisierung fehlgeschlagen: ${e}`, 8000);
+    toast('error', `Update failed: ${e}`, 8000);
   });
 
-  // Animationen pausieren, wenn das Fenster nicht sichtbar ist
+  // Pause animations while the window is not visible
   document.addEventListener('visibilitychange', () => {
     document.documentElement.classList.toggle('window-hidden', document.hidden);
   });
@@ -161,7 +161,7 @@ export async function runAudit() {
   if (app.audit.running) return;
   app.audit.running = true;
   try {
-    // Kurze Mindestdauer, damit die Animation nicht nur aufblitzt
+    // Short minimum duration so the animation doesn't just flash
     const [report] = await Promise.all([api.runAudit(), new Promise((r) => setTimeout(r, 600))]);
     app.audit.report = report as AuditReport;
     refreshOverview();
@@ -177,7 +177,7 @@ export async function updateDb(importPath?: string) {
     app.update.error = null;
     await api.updateDb(importPath);
     app.update.running = true;
-    app.update.phase = importPath ? 'Importiere …' : 'Verbinde …';
+    app.update.phase = importPath ? 'Importing …' : 'Connecting …';
   } catch (e) {
     toast('error', String(e));
   }
@@ -188,7 +188,7 @@ export async function saveSettings(s: Settings) {
     await api.saveSettings(s);
     app.settings = s;
     applyMotion();
-    toast('ok', 'Einstellungen gespeichert.');
+    toast('ok', 'Settings saved.');
   } catch (e) {
     toast('error', String(e));
   }

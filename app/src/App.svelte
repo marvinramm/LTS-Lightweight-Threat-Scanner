@@ -12,12 +12,12 @@
   import SettingsView from './views/Settings.svelte';
 
   const nav: { id: View; label: string; icon: string }[] = [
-    { id: 'dashboard', label: 'Übersicht', icon: 'dashboard' },
-    { id: 'scan', label: 'Scannen', icon: 'scan' },
-    { id: 'audit', label: 'Schwachstellen', icon: 'audit' },
-    { id: 'quarantine', label: 'Quarantäne', icon: 'quarantine' },
-    { id: 'database', label: 'Datenbank', icon: 'database' },
-    { id: 'settings', label: 'Einstellungen', icon: 'settings' },
+    { id: 'dashboard', label: 'Overview', icon: 'dashboard' },
+    { id: 'scan', label: 'Scan', icon: 'scan' },
+    { id: 'audit', label: 'Vulnerabilities', icon: 'audit' },
+    { id: 'quarantine', label: 'Quarantine', icon: 'quarantine' },
+    { id: 'database', label: 'Database', icon: 'database' },
+    { id: 'settings', label: 'Settings', icon: 'settings' },
   ];
 
   onMount(() => {
@@ -50,7 +50,7 @@
           <Icon name={n.icon} />
           <span class="label">{n.label}</span>
           {#if n.id === 'scan' && app.scan.running}
-            <span class="live" aria-label="Scan läuft"></span>
+            <span class="live" aria-label="Scan running"></span>
           {:else if n.id === 'quarantine' && app.overview?.quarantine_count}
             <span class="count">{app.overview.quarantine_count}</span>
           {/if}
@@ -60,15 +60,15 @@
 
     <div class="spacer"></div>
 
-    <button class="db-status {dbState}" onclick={() => go('database')} title="Signaturdatenbank">
+    <button class="db-status {dbState}" onclick={() => go('database')} title="Signature database">
       <span class="dot"></span>
       <span class="label">
         {#if app.update.running}
-          Aktualisiere …
+          Updating …
         {:else if dbState === 'danger'}
-          Keine Datenbank
+          No database
         {:else}
-          Signaturen {ago(app.overview?.db.created_unix ?? 0)}
+          Signatures {ago(app.overview?.db.created_unix ?? 0)}
         {/if}
       </span>
     </button>

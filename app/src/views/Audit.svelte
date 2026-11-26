@@ -24,37 +24,37 @@
 
 <header class="row between head">
   <div>
-    <h1>Schwachstellen</h1>
-    <p class="muted">Unsichere Einstellungen, veraltete Software und offene Angriffsflächen</p>
+    <h1>Vulnerabilities</h1>
+    <p class="muted">Insecure settings, outdated software and exposed attack surface</p>
   </div>
   <button class="btn primary" onclick={runAudit} disabled={app.audit.running}>
-    {#if app.audit.running}<span class="spinner"></span> Prüfe …{:else}<Icon name="refresh" /> {r ? 'Erneut prüfen' : 'Jetzt prüfen'}{/if}
+    {#if app.audit.running}<span class="spinner"></span> Checking …{:else}<Icon name="refresh" /> {r ? 'Check again' : 'Check now'}{/if}
   </button>
 </header>
 
 {#if !r}
   <section class="card empty enter">
     <div class="empty-ico" class:busy={app.audit.running}><Icon name="audit" size={34} /></div>
-    <h2>System noch nicht geprüft</h2>
-    <p class="muted">Die Prüfung liest nur Einstellungen aus, ändert nichts und dauert meist unter einer Sekunde.</p>
-    <button class="btn primary lg" onclick={runAudit} disabled={app.audit.running}><Icon name="play" /> Prüfung starten</button>
+    <h2>System not checked yet</h2>
+    <p class="muted">The check only reads settings, changes nothing and usually takes less than a second.</p>
+    <button class="btn primary lg" onclick={runAudit} disabled={app.audit.running}><Icon name="play" /> Start check</button>
   </section>
 {:else}
   <section class="card summary">
     <ScoreRing score={r.score} size={150} />
     <div class="counts">
-      <div class="cnt fail"><strong>{counts.fail}</strong><span>Schwachstellen</span></div>
-      <div class="cnt warn"><strong>{counts.warn}</strong><span>Empfehlungen</span></div>
-      <div class="cnt pass"><strong>{counts.pass}</strong><span>Bestanden</span></div>
+      <div class="cnt fail"><strong>{counts.fail}</strong><span>Vulnerabilities</span></div>
+      <div class="cnt warn"><strong>{counts.warn}</strong><span>Recommendations</span></div>
+      <div class="cnt pass"><strong>{counts.pass}</strong><span>Passed</span></div>
     </div>
-    <p class="faint small meta">Geprüft {dateTime(r.timestamp_unix)} · {r.duration_ms} ms · {r.platform}</p>
+    <p class="faint small meta">Checked {dateTime(r.timestamp_unix)} · {r.duration_ms} ms · {r.platform}</p>
   </section>
 
   <div class="row between toolbar">
     <div class="seg">
-      <button class:on={filter === 'issues'} onclick={() => (filter = 'issues')}>Handlungsbedarf ({counts.fail + counts.warn})</button>
-      <button class:on={filter === 'pass'} onclick={() => (filter = 'pass')}>Bestanden ({counts.pass})</button>
-      <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>Alle</button>
+      <button class:on={filter === 'issues'} onclick={() => (filter = 'issues')}>Needs attention ({counts.fail + counts.warn})</button>
+      <button class:on={filter === 'pass'} onclick={() => (filter = 'pass')}>Passed ({counts.pass})</button>
+      <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>All</button>
     </div>
   </div>
 
@@ -72,13 +72,13 @@
             <div class="body">
               <p class="muted selectable">{f.detail}</p>
               {#if f.remediation && f.status !== 'pass'}
-                <p class="fix selectable"><strong>Behebung:</strong> {f.remediation}</p>
+                <p class="fix selectable"><strong>Fix:</strong> {f.remediation}</p>
               {/if}
             </div>
           </details>
         </li>
       {:else}
-        <li class="card none"><Icon name="check" /> Nichts zu tun – alles in Ordnung.</li>
+        <li class="card none"><Icon name="check" /> Nothing to do – all good.</li>
       {/each}
     </ul>
   {/key}

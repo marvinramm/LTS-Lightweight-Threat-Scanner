@@ -15,8 +15,8 @@
   async function importFile() {
     const f = await open({
       multiple: false,
-      title: 'Signaturdatei importieren',
-      filters: [{ name: 'Signaturen', extensions: ['txt', 'sha256', 'md5', 'lst', 'hdb', 'hdu', 'hsb', 'hsu', 'cvd', 'cld', 'zip'] }],
+      title: 'Import signature file',
+      filters: [{ name: 'Signatures', extensions: ['txt', 'sha256', 'md5', 'lst', 'hdb', 'hdu', 'hsb', 'hsu', 'cvd', 'cld', 'zip'] }],
     });
     if (typeof f === 'string') updateDb(f);
   }
@@ -24,13 +24,13 @@
 
 <header class="row between head">
   <div>
-    <h1>Datenbank</h1>
-    <p class="muted">Aktuelle Malware-Signaturen aus öffentlichen Threat-Intelligence-Quellen</p>
+    <h1>Database</h1>
+    <p class="muted">Up-to-date malware signatures from public threat-intelligence sources</p>
   </div>
   <div class="row">
-    <button class="btn" onclick={importFile} disabled={app.update.running}><Icon name="upload" /> Eigene Datei importieren</button>
+    <button class="btn" onclick={importFile} disabled={app.update.running}><Icon name="upload" /> Import custom file</button>
     <button class="btn primary" onclick={() => updateDb()} disabled={app.update.running || app.scan.running}>
-      {#if app.update.running}<span class="spinner"></span> Aktualisiere …{:else}<Icon name="download" /> Jetzt aktualisieren{/if}
+      {#if app.update.running}<span class="spinner"></span> Updating …{:else}<Icon name="download" /> Update now{/if}
     </button>
   </div>
 </header>
@@ -38,7 +38,7 @@
 {#if app.update.running}
   <section class="card progress enter">
     <div class="bar indeterminate"><i></i></div>
-    <p class="muted small">{app.update.phase || 'Bitte warten …'}</p>
+    <p class="muted small">{app.update.phase || 'Please wait …'}</p>
   </section>
 {/if}
 
@@ -46,49 +46,49 @@
   <section class="card error enter">
     <Icon name="alert" />
     <div>
-      <strong>Aktualisierung fehlgeschlagen</strong>
+      <strong>Update failed</strong>
       <p class="muted small selectable">{app.update.error}</p>
     </div>
   </section>
 {/if}
 
 <section class="grid-4 stagger">
-  <div class="card stat" style="--i:0"><span class="k">Signaturen gesamt</span><strong>{num(total)}</strong></div>
+  <div class="card stat" style="--i:0"><span class="k">Total signatures</span><strong>{num(total)}</strong></div>
   <div class="card stat" style="--i:1"><span class="k">SHA-256 / MD5</span><strong>{num(db?.sha256_count ?? 0)} <span class="faint">/ {num(db?.md5_count ?? 0)}</span></strong></div>
-  <div class="card stat" style="--i:2"><span class="k">Stand</span><strong>{total ? ago(db?.created_unix ?? 0) : '–'}</strong><span class="faint small">{total ? dateTime(db?.created_unix ?? 0) : ''}</span></div>
-  <div class="card stat" style="--i:3"><span class="k">Größe auf der Platte</span><strong>{bytes(db?.file_size ?? 0)}</strong><span class="faint small">≈{bytes(Math.ceil(total * 1.5))} davon im RAM</span></div>
+  <div class="card stat" style="--i:2"><span class="k">Last update</span><strong>{total ? ago(db?.created_unix ?? 0) : '–'}</strong><span class="faint small">{total ? dateTime(db?.created_unix ?? 0) : ''}</span></div>
+  <div class="card stat" style="--i:3"><span class="k">Size on disk</span><strong>{bytes(db?.file_size ?? 0)}</strong><span class="faint small">≈{bytes(Math.ceil(total * 1.5))} of it in RAM</span></div>
 </section>
 
-<h2 class="sec">Quellen</h2>
+<h2 class="sec">Sources</h2>
 <section class="sources stagger">
   <div class="card src" style="--i:0">
-    <div class="row between"><h3>MalwareBazaar <span class="faint">· abuse.ch</span></h3><span class="chip ok">Automatisch</span></div>
-    <p class="muted small">Community-Datenbank mit über einer Million bestätigter Malware-Samples. Vollständiger Export wöchentlich, neue Samples der letzten 48 Stunden bei jeder Aktualisierung.</p>
+    <div class="row between"><h3>MalwareBazaar <span class="faint">· abuse.ch</span></h3><span class="chip ok">Automatic</span></div>
+    <p class="muted small">Community database with more than a million confirmed malware samples. Full export weekly, new samples from the last 48 hours on every update.</p>
     <p class="small">
       {#if app.settings?.abuse_ch_auth_key}
-        <span class="chip ok"><Icon name="key" size={12} /> Auth-Key hinterlegt</span>
+        <span class="chip ok"><Icon name="key" size={12} /> Auth-Key configured</span>
       {:else}
-        <button class="link" onclick={() => go('settings')}>Kostenlosen Auth-Key hinterlegen</button>
-        <span class="faint">– wird von abuse.ch für Downloads verlangt.</span>
+        <button class="link" onclick={() => go('settings')}>Add a free Auth-Key</button>
+        <span class="faint">– required by abuse.ch for downloads.</span>
       {/if}
     </p>
   </div>
   <div class="card src" style="--i:1">
-    <div class="row between"><h3>ClamAV</h3><span class="chip {app.settings?.clamav_mirror ? 'ok' : 'neutral'}">{app.settings?.clamav_mirror ? 'Mirror aktiv' : 'Optional'}</span></div>
-    <p class="muted small">Hash-Signaturen der Open-Source-Engine ClamAV. Über einen eigenen Mirror (z. B. <code>cvdupdate</code>) oder durch Import von <code>main.cvd</code>/<code>daily.cvd</code>.</p>
+    <div class="row between"><h3>ClamAV</h3><span class="chip {app.settings?.clamav_mirror ? 'ok' : 'neutral'}">{app.settings?.clamav_mirror ? 'Mirror active' : 'Optional'}</span></div>
+    <p class="muted small">Hash signatures of the open-source ClamAV engine. Via a private mirror (e.g. <code>cvdupdate</code>) or by importing <code>main.cvd</code>/<code>daily.cvd</code>.</p>
   </div>
   <div class="card src" style="--i:2">
-    <div class="row between"><h3>Eigene Listen</h3><span class="chip neutral">Import</span></div>
-    <p class="muted small">Eigene Hashlisten (SHA-256/MD5) oder ClamAV-Dateien (.hdb/.hsb/.cvd) importieren, z. B. aus Incident-Response-Berichten.</p>
+    <div class="row between"><h3>Custom lists</h3><span class="chip neutral">Import</span></div>
+    <p class="muted small">Import your own hash lists (SHA-256/MD5) or ClamAV files (.hdb/.hsb/.cvd), e.g. from incident-response reports.</p>
     {#if paths}<p class="faint small mono selectable">{paths.feeds_dir}</p>{/if}
   </div>
 </section>
 
 {#if app.update.last?.sources.length}
-  <h2 class="sec">Letzter Import</h2>
+  <h2 class="sec">Last import</h2>
   <section class="card">
     <table>
-      <thead><tr><th>Quelle</th><th>SHA-256</th><th>MD5</th></tr></thead>
+      <thead><tr><th>Source</th><th>SHA-256</th><th>MD5</th></tr></thead>
       <tbody>
         {#each app.update.last.sources as s (s.source)}
           <tr><td class="mono">{s.source}</td><td>{num(s.sha256)}</td><td>{num(s.md5)}</td></tr>

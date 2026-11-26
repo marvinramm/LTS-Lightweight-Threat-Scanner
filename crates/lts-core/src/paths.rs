@@ -1,8 +1,8 @@
-//! Standardpfade: Datenverzeichnis, Schnellscan-Ziele, Laufwerke, Ausnahmen.
+//! Default paths: data directory, quick-scan targets, drives, exclusions.
 
 use std::path::PathBuf;
 
-/// Datenverzeichnis der Anwendung (überschreibbar mit `LTS_DATA_DIR`).
+/// Application data directory (can be overridden with `LTS_DATA_DIR`).
 /// - Windows: `%LOCALAPPDATA%\LTS`
 /// - Linux: `~/.local/share/LTS`
 /// - macOS: `~/Library/Application Support/LTS`
@@ -13,7 +13,7 @@ pub fn data_dir() -> PathBuf {
     dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("LTS")
 }
 
-/// Typische Orte, an denen Schadsoftware landet oder sich einnistet.
+/// Typical places where malware lands or persists.
 pub fn quick_scan_paths() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(d) = dirs::download_dir() {
@@ -60,13 +60,13 @@ pub fn quick_scan_paths() -> Vec<PathBuf> {
     v
 }
 
-/// Wurzeln für einen vollständigen Systemscan (unter Windows: alle lokalen Festplatten).
+/// Roots for a full system scan (on Windows: all local fixed drives).
 pub fn full_scan_roots() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
         const DRIVE_FIXED: u32 = 3;
-        // SAFETY: einfache Win32-Abfragen ohne Zeiger außer dem nullterminierten Pfad.
+        // SAFETY: simple Win32 queries; the only pointer is a NUL-terminated path.
         let mask = unsafe { GetLogicalDrives() };
         let mut v = Vec::new();
         for i in 0..26u32 {
@@ -87,8 +87,8 @@ pub fn full_scan_roots() -> Vec<PathBuf> {
     }
 }
 
-/// Verzeichnisse, die beim Scannen grundsätzlich übersprungen werden
-/// (virtuelle Dateisysteme, Auslagerungsdateien, eigene Quarantäne).
+/// Directories that are always skipped while scanning
+/// (virtual file systems, swap, our own quarantine).
 pub fn default_excludes() -> Vec<PathBuf> {
     let mut v = vec![data_dir().join("quarantine")];
     #[cfg(target_os = "linux")]
@@ -104,7 +104,7 @@ pub fn default_excludes() -> Vec<PathBuf> {
     v
 }
 
-/// Dateien, die nie gelesen werden sollen (gesperrt/riesig, ohne Nutzen).
+/// Files that should never be read (locked/huge, no value).
 pub fn is_skipped_file_name(name: &str) -> bool {
     #[cfg(windows)]
     {

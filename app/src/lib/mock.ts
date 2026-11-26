@@ -1,5 +1,5 @@
-// Simuliertes Backend für die Browser-Vorschau (`VITE_MOCK=1 npm run dev`).
-// Wird im Produktionsbuild nicht mitgeliefert.
+// Simulated backend for the browser preview (`VITE_MOCK=1 npm run dev`).
+// Not included in production builds.
 import { setBackend, type AuditReport, type Detection, type QuarantineItem, type ScanSummary, type Settings } from './api';
 
 type Cb = (p: unknown) => void;
@@ -21,26 +21,26 @@ let quarantine: QuarantineItem[] = [
 ];
 
 const detections: Detection[] = [
-  { path: 'C:\\Users\\Max\\Downloads\\Rechnung_2026-11.pdf.exe', name: 'Heuristik.Tarnung.DoppelteEndung', kind: 'heuristic', sha256: null, size: 812_032, reason: 'Ausführbare Datei tarnt sich mit doppelter Dateiendung als Dokument' },
+  { path: 'C:\\Users\\Max\\Downloads\\Invoice_2026-11.pdf.exe', name: 'Heuristic.Masquerade.DoubleExtension', kind: 'heuristic', sha256: null, size: 812_032, reason: 'Executable disguised as a document using a double file extension' },
   { path: 'C:\\Users\\Max\\AppData\\Local\\Temp\\upd4721\\svchost32.exe', name: 'Malware (MalwareBazaar)', kind: 'signature', sha256: 'c0ffee', size: 1_204_224, reason: null },
 ];
 
 function auditReport(): AuditReport {
   const f = (id: string, category: string, title: string, status: any, severity: any, detail: string, remediation: string | null = null) => ({ id, category, title, status, severity, detail, remediation });
   const findings = [
-    f('sw-winrar', 'Software', 'WinRAR mit aktiv ausgenutzter Pfad-Traversal-Lücke', 'fail', 'high', 'Installiert: WinRAR 7.01 (64-bit) 7.01.0 – sicher ab Version 7.13 (CVE-2025-8088, CVE-2025-6218, CVE-2023-38831)', 'WinRAR auf Version 7.13 oder neuer aktualisieren (win-rar.com). WinRAR hat keine automatische Update-Funktion.'),
-    f('smb1', 'Netzwerk', 'Veraltetes SMBv1-Protokoll aktiv', 'fail', 'high', 'SMBv1 Client aktiv – über dieses Protokoll verbreiteten sich WannaCry und NotPetya.', '„Windows-Features aktivieren oder deaktivieren“ → „Unterstützung für SMB 1.0/CIFS-Dateifreigabe“ abwählen.'),
-    f('rdp', 'Netzwerk', 'Remotedesktop ist aktiviert', 'warn', 'low', 'RDP mit NLA ist aktiv. Falls nicht benötigt, besser deaktivieren und niemals direkt ins Internet freigeben.', 'Einstellungen → System → Remotedesktop → ausschalten, falls nicht benötigt.'),
-    f('cfa', 'Schutz', 'Ransomware-Schutz (Überwachter Ordnerzugriff) aus', 'warn', 'low', 'Programme können ungehindert in Dokumente, Bilder usw. schreiben.', 'Windows-Sicherheit → Viren- & Bedrohungsschutz → Ransomware-Schutz verwalten.'),
-    f('lsa-ppl', 'Konten & Anmeldung', 'LSA-Schutz nicht aktiviert', 'warn', 'low', 'Tools wie Mimikatz können mit Adminrechten Anmeldedaten aus LSASS auslesen.', 'Windows-Sicherheit → Gerätesicherheit → Kernisolierung → LSA-Schutz einschalten.'),
-    f('ports-summary', 'Netzwerk', 'Offene Netzwerk-Ports', 'info', 'info', '4 TCP-Port(s) auf allen Schnittstellen offen: 135, 445, 3389, 5040'),
-    f('defender-rtp', 'Schutz', 'Echtzeitschutz aktiv', 'pass', 'critical', 'Keine Deaktivierung des Defender-Echtzeitschutzes gefunden.'),
-    f('os-support', 'System', 'Windows-Version & Sicherheitsupdates', 'pass', 'high', 'Windows 11 25H2 (Build 26200.7462, Professional) wird unterstützt.'),
-    f('firewall', 'Netzwerk', 'Firewall für alle Profile aktiv', 'pass', 'high', 'Domänen-, Privat- und Öffentliches Profil sind eingeschaltet.'),
-    f('uac', 'Konten & Anmeldung', 'Benutzerkontensteuerung aktiv', 'pass', 'high', 'UAC fragt vor Rechteerhöhungen nach.'),
-    f('hosts', 'Netzwerk', 'hosts-Datei unverändert', 'pass', 'high', 'Keine Umleitung wichtiger Domains gefunden.'),
-    f('secureboot', 'System', 'Secure Boot aktiv', 'pass', 'medium', 'Der Bootvorgang ist gegen Bootkits geschützt.'),
-    f('smartscreen', 'Schutz', 'SmartScreen aktiv', 'pass', 'medium', 'Downloads werden über SmartScreen geprüft.'),
+    f('sw-winrar', 'Software', 'WinRAR with an actively exploited path traversal vulnerability', 'fail', 'high', 'Installed: WinRAR 7.01 (64-bit) 7.01.0 – fixed in version 7.13 (CVE-2025-8088, CVE-2025-6218, CVE-2023-38831)', 'Update WinRAR to 7.13 or newer (win-rar.com). WinRAR has no automatic updater.'),
+    f('smb1', 'Network', 'Legacy SMBv1 protocol active', 'fail', 'high', 'SMBv1 client enabled – WannaCry and NotPetya spread through this protocol.', '"Turn Windows features on or off" → untick "SMB 1.0/CIFS File Sharing Support".'),
+    f('rdp', 'Network', 'Remote Desktop is enabled', 'warn', 'low', 'RDP with NLA is enabled. Turn it off if not needed and never expose it directly to the internet.', 'Settings → System → Remote Desktop → turn off if not needed.'),
+    f('cfa', 'Protection', 'Ransomware protection (controlled folder access) off', 'warn', 'low', 'Programs can write to Documents, Pictures etc. without restriction.', 'Windows Security → Virus & threat protection → Manage ransomware protection.'),
+    f('lsa-ppl', 'Accounts & sign-in', 'LSA protection not enabled', 'warn', 'low', 'With admin rights, tools such as Mimikatz can dump credentials from LSASS.', 'Windows Security → Device security → Core isolation → turn on LSA protection.'),
+    f('ports-summary', 'Network', 'Open network ports', 'info', 'info', '4 TCP port(s) open on all interfaces: 135, 445, 3389, 5040'),
+    f('defender-rtp', 'Protection', 'Real-time protection active', 'pass', 'critical', 'No deactivation of Defender real-time protection found.'),
+    f('os-support', 'System', 'Windows version & security updates', 'pass', 'high', 'Windows 11 25H2 (build 26200.7462, Professional) is supported.'),
+    f('firewall', 'Network', 'Firewall active for all profiles', 'pass', 'high', 'Domain, private and public profiles are enabled.'),
+    f('uac', 'Accounts & sign-in', 'User Account Control active', 'pass', 'high', 'UAC asks before elevating rights.'),
+    f('hosts', 'Network', 'Hosts file unmodified', 'pass', 'high', 'No redirection of important domains found.'),
+    f('secureboot', 'System', 'Secure Boot active', 'pass', 'medium', 'The boot process is protected against bootkits.'),
+    f('smartscreen', 'Protection', 'SmartScreen active', 'pass', 'medium', 'Downloads are checked by SmartScreen.'),
   ];
   return { platform: 'windows x86_64', timestamp_unix: now(), duration_ms: 38, score: 55, findings };
 }
@@ -50,7 +50,7 @@ function runScan(kind: string) {
   const start = Date.now();
   const target = kind === 'quick' ? 9_400 : 412_000;
   const p = { files_discovered: 0, files_scanned: 0, files_from_cache: 0, files_skipped: 0, bytes_read: 0, threats: 0, elapsed_ms: 0, walking_done: false, paused: false, current_path: '' };
-  const paths = ['C:\\Users\\Max\\Downloads\\setup_tools_v3.msi', 'C:\\Users\\Max\\AppData\\Local\\Temp\\tmp81F2.tmp', 'C:\\Program Files\\Mozilla Firefox\\xul.dll', 'C:\\Users\\Max\\Desktop\\Projekt\\bericht.docx'];
+  const paths = ['C:\\Users\\Max\\Downloads\\setup_tools_v3.msi', 'C:\\Users\\Max\\AppData\\Local\\Temp\\tmp81F2.tmp', 'C:\\Program Files\\Mozilla Firefox\\xul.dll', 'C:\\Users\\Max\\Desktop\\Project\\report.docx'];
   let tick = 0;
   const t = setInterval(() => {
     if (paused) { p.paused = true; emit('scan-progress', { ...p }); return; }
@@ -103,9 +103,9 @@ export function installMock() {
           setTimeout(() => emit('update-done', { info: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now(), file_size: 40_640_212 }, errors: [], sources: [{ source: 'bazaar_full_sha256.zip', sha256: 1_083_520, md5: 0, skipped_lines: 9 }, { source: 'bazaar_recent_sha256.txt', sha256: 691, md5: 0, skipped_lines: 9 }] }), 2600);
           return r(undefined);
       }
-      throw new Error('Mock: unbekannter Befehl ' + cmd);
+      throw new Error('Mock: unknown command ' + cmd);
     },
   });
-  // Vorschau-Steuerung für Screenshots
+  // preview controls for screenshots
   (window as any).__lts = { emit, runScan };
 }

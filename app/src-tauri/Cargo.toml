@@ -1,6 +1,6 @@
 [package]
 name = "lts-app"
-description = "Desktop-Oberfläche von LTS – Lightweight Threat Scanner"
+description = "Desktop app of LTS – Lightweight Threat Scanner"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

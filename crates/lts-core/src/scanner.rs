@@ -1,16 +1,16 @@
-//! Paralleler, ressourcenschonender Datei-Scanner.
+//! Parallel, resource-efficient file scanner.
 //!
-//! Aufbau:
+//! Layout:
 //! ```text
-//!  Walker-Thread ──(begrenzte Queue, 2048 Jobs)──▶ N Worker-Threads ──▶ Treffer/Ereignisse
+//!  walker thread ──(bounded queue, 2048 jobs)──▶ N worker threads ──▶ hits/events
 //!        │                                              │
-//!        └── Metadaten aus dem Verzeichniseintrag        └── 256-KiB-Puffer pro Thread,
-//!            (unter Windows ohne Extra-Syscall)               SHA-256 (+ MD5 nur bei Bedarf)
+//!        └── metadata from the directory entry         └── 256 KiB buffer per thread,
+//!            (no extra syscall on Windows)                  SHA-256 (+ MD5 only if needed)
 //! ```
-//! - Speicherbedarf ist konstant: begrenzte Queue + ein Lesepuffer pro Worker.
-//! - Threads laufen (außer im Turbo-Profil) mit Hintergrund-Priorität für CPU und E/A.
-//! - Fortschritt wird höchstens alle 250 ms gemeldet, nicht pro Datei.
-//! - Unveränderte große Dateien werden über den Hash-Cache gar nicht erst gelesen.
+//! - Memory use is constant: bounded queue + one read buffer per worker.
+//! - Threads run with background CPU and I/O priority (except in the Turbo profile).
+//! - Progress is reported at most every 250 ms, never per file.
+//! - Unchanged large files are not read at all thanks to the hash cache.
 
 use crate::cache::{self, CacheEntry, HashCache};
 use crate::db::SignatureDb;
@@ -32,20 +32,20 @@ const READ_BUF: usize = 256 * 1024;
 const QUEUE_LEN: usize = 2048;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
-/// SHA-256 der offiziellen EICAR-Testdatei (68 Byte). Damit lässt sich die
-/// Erkennung gefahrlos testen – auch ohne geladene Datenbank.
+/// SHA-256 of the official EICAR test file (68 bytes). Allows safely testing
+/// detection – even without a loaded database.
 const EICAR_SHA256: [u8; 32] = hex32("275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f");
 
-/// Leistungsprofil eines Scans.
+/// Performance profile of a scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ScanProfile {
-    /// 1 Thread, Hintergrund-Priorität – praktisch unbemerkbar.
+    /// 1 thread, background priority – practically unnoticeable.
     Eco,
-    /// Halbe Kernzahl (max. 4), Hintergrund-Priorität.
+    /// Half the cores (max. 4), background priority.
     #[default]
     Balanced,
-    /// Alle Kerne, normale Priorität.
+    /// All cores, normal priority.
     Turbo,
 }
 
@@ -68,12 +68,12 @@ impl ScanProfile {
 pub struct ScanOptions {
     pub roots: Vec<PathBuf>,
     pub profile: ScanProfile,
-    /// Überschreibt die Thread-Zahl des Profils.
+    /// Overrides the profile's thread count.
     pub threads: Option<usize>,
     pub max_file_size: u64,
     pub excludes: Vec<PathBuf>,
     pub heuristics: bool,
-    /// Pfad zum persistenten Hash-Cache (`None` = kein Cache).
+    /// Path of the persistent hash cache (`None` = no cache).
     pub cache_path: Option<PathBuf>,
 }
 
@@ -91,7 +91,7 @@ impl ScanOptions {
     }
 }
 
-/// Steuerung eines laufenden Scans (thread-sicher, z. B. in einem `Arc`).
+/// Control handle of a running scan (thread-safe, e.g. inside an `Arc`).
 #[derive(Debug, Default)]
 pub struct ScanControl {
     cancelled: AtomicBool,
@@ -122,11 +122,11 @@ impl ScanControl {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DetectionKind {
-    /// Treffer in einer Signaturdatenbank.
+    /// Match in a signature database.
     Signature,
-    /// Verdächtig laut Heuristik.
+    /// Suspicious according to a heuristic.
     Heuristic,
-    /// Harmlose Testdatei (EICAR).
+    /// Harmless test file (EICAR).
     Test,
 }
 
@@ -205,8 +205,8 @@ struct Ctx<'a> {
     on_event: &'a (dyn Fn(ScanEvent) + Sync),
 }
 
-/// Scan ausführen (blockiert bis zum Ende). Ereignisse werden über `on_event`
-/// gemeldet – aus verschiedenen Threads, daher `Sync`.
+/// Run a scan (blocks until finished). Events are reported via `on_event`
+/// from several threads, hence `Sync`.
 pub fn scan(
     opts: &ScanOptions,
     db: &SignatureDb,
@@ -444,7 +444,7 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], fresh: &mut Vec<(u64, CacheEntr
     ctx.c.scanned.fetch_add(1, Relaxed);
 
     let hit = if sha == EICAR_SHA256 {
-        Some(("EICAR-Testdatei (harmlos)", DetectionKind::Test))
+        Some(("EICAR test file (harmless)", DetectionKind::Test))
     } else if let Some(n) = ctx.db.lookup_sha256(&sha) {
         Some((n, DetectionKind::Signature))
     } else {
@@ -481,7 +481,7 @@ fn hash_file(path: &Path, buf: &mut [u8], need_md5: bool, ctx: &Ctx) -> io::Resu
         ctx.c.bytes.fetch_add(n as u64, Relaxed);
         chunks = chunks.wrapping_add(1);
         if chunks % 16 == 0 {
-            // große Dateien: Pause/Abbruch auch mitten in der Datei respektieren
+            // large files: honour pause/cancel even in the middle of a file
             wait_while_paused(ctx.control);
             if ctx.control.is_cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
@@ -505,8 +505,8 @@ mod tests {
     use crate::db::DbBuilder;
     use std::fs;
 
-    /// EICAR wird zur Laufzeit zusammengesetzt, damit dieses Repository selbst
-    /// nicht von Virenscannern gemeldet wird.
+    /// EICAR is assembled at runtime so this repository itself is not flagged
+    /// by antivirus products.
     fn eicar() -> Vec<u8> {
         let parts = [r"X5O!P%@AP[4\PZX54(P^)7CC)7}$", "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"];
         parts.concat().into_bytes()
@@ -528,16 +528,16 @@ mod tests {
     fn finds_eicar_signature_and_heuristic() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("scan");
-        fs::create_dir_all(root.join("unter/ordner")).unwrap();
-        fs::write(root.join("unter/ordner/eicar.com"), eicar()).unwrap();
-        fs::write(root.join("harmlos.txt"), b"hallo welt").unwrap();
-        fs::write(root.join("Rechnung.pdf.exe"), b"MZ...").unwrap();
-        let bad = b"dies ist ein simuliertes schadprogramm".to_vec();
-        fs::write(root.join("trojaner.bin"), &bad).unwrap();
-        fs::write(root.join("md5treffer.dll"), b"md5-only").unwrap();
+        fs::create_dir_all(root.join("sub/dir")).unwrap();
+        fs::write(root.join("sub/dir/eicar.com"), eicar()).unwrap();
+        fs::write(root.join("harmless.txt"), b"hello world").unwrap();
+        fs::write(root.join("Invoice.pdf.exe"), b"MZ...").unwrap();
+        let bad = b"this is a simulated piece of malware".to_vec();
+        fs::write(root.join("trojan.bin"), &bad).unwrap();
+        fs::write(root.join("md5hit.dll"), b"md5-only").unwrap();
 
         let mut b = DbBuilder::new();
-        let id = b.intern("Win.Trojan.Simuliert");
+        let id = b.intern("Win.Trojan.Simulated");
         b.add_sha256(Sha256::digest(&bad).into(), id);
         let id2 = b.intern("ClamAV.Md5.Test");
         b.add_md5(Md5::digest(b"md5-only").into(), id2);
@@ -556,7 +556,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["ClamAV.Md5.Test", "EICAR-Testdatei (harmlos)", "Heuristik.Tarnung.DoppelteEndung", "Win.Trojan.Simuliert"]
+            ["ClamAV.Md5.Test", "EICAR test file (harmless)", "Heuristic.Masquerade.DoubleExtension", "Win.Trojan.Simulated"]
         );
         assert_eq!(*events.lock().unwrap(), 4);
     }
@@ -582,23 +582,23 @@ mod tests {
         let root = d.path().join("data");
         fs::create_dir_all(&root).unwrap();
         let big: Vec<u8> = (0..(cache::MIN_CACHED_SIZE as usize + 10)).map(|i| (i * 7) as u8).collect();
-        fs::write(root.join("gross.iso"), &big).unwrap();
+        fs::write(root.join("large.iso"), &big).unwrap();
         let mut o = opts(&root);
         o.cache_path = Some(d.path().join("hash.cache"));
 
         let s1 = scan(&o, &SignatureDb::empty(), &ScanControl::new(), &|_| {});
         assert_eq!((s1.files_from_cache, s1.bytes_read), (0, big.len() as u64));
 
-        // Neue Signatur für die (unveränderte) Datei – ohne erneutes Lesen erkannt
+        // new signature for the (unchanged) file – detected without re-reading it
         let mut b = DbBuilder::new();
-        let id = b.intern("Neu.Erkannt");
+        let id = b.intern("Newly.Detected");
         b.add_sha256(Sha256::digest(&big).into(), id);
         let dbp = d.path().join("n.ltsdb");
         b.write(&dbp, 0).unwrap();
         let db = SignatureDb::open(&dbp).unwrap();
         let s2 = scan(&o, &db, &ScanControl::new(), &|_| {});
         assert_eq!((s2.files_from_cache, s2.bytes_read), (1, 0));
-        assert_eq!(s2.detections[0].name, "Neu.Erkannt");
+        assert_eq!(s2.detections[0].name, "Newly.Detected");
     }
 
     #[test]

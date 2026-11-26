@@ -16,7 +16,7 @@
   async function restore(i: QuarantineItem) {
     try {
       const p = await api.restore(i.id);
-      toast('warn', `Wiederhergestellt: ${p}`);
+      toast('warn', `Restored: ${p}`);
     } catch (e) {
       toast('error', String(e));
     }
@@ -32,7 +32,7 @@
     }
     try {
       await api.deleteQuarantined(i.id);
-      toast('ok', 'Datei endgültig gelöscht.');
+      toast('ok', 'File permanently deleted.');
     } catch (e) {
       toast('error', String(e));
     }
@@ -43,15 +43,15 @@
 </script>
 
 <header class="head">
-  <h1>Quarantäne</h1>
-  <p class="muted">Isolierte Dateien werden entschärft gespeichert und können nicht ausgeführt werden.</p>
+  <h1>Quarantine</h1>
+  <p class="muted">Isolated files are stored defused and cannot be executed.</p>
 </header>
 
 {#if items && items.length === 0}
   <section class="card empty enter">
     <div class="ico"><Icon name="quarantine" size={32} /></div>
-    <h2>Quarantäne ist leer</h2>
-    <p class="muted">Gefundene Bedrohungen kannst du nach einem Scan hierher verschieben.</p>
+    <h2>Quarantine is empty</h2>
+    <p class="muted">After a scan you can move detected threats here.</p>
   </section>
 {:else if items}
   <ul class="list stagger">
@@ -62,9 +62,9 @@
           <span class="mono selectable" title={i.original_path}>{i.original_path}</span>
           <span class="faint small">{dateTime(i.quarantined_unix)} · {bytes(i.size)} · SHA-256 <span class="selectable">{i.sha256.slice(0, 16)}…</span></span>
         </div>
-        <button class="btn sm" onclick={() => restore(i)} title="An den ursprünglichen Ort zurückschreiben"><Icon name="restore" size={15} /> Wiederherstellen</button>
+        <button class="btn sm" onclick={() => restore(i)} title="Write the file back to its original location"><Icon name="restore" size={15} /> Restore</button>
         <button class="btn sm danger" onclick={() => remove(i)}>
-          <Icon name="trash" size={15} /> {confirmDelete === i.id ? 'Sicher?' : 'Löschen'}
+          <Icon name="trash" size={15} /> {confirmDelete === i.id ? 'Sure?' : 'Delete'}
         </button>
       </li>
     {/each}

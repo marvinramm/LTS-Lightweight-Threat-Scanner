@@ -1,34 +1,33 @@
-//! Kompakte Signaturdatenbank (`*.ltsdb`).
+//! Compact signature database (`*.ltsdb`).
 //!
-//! Die Datei wird per Memory-Mapping geöffnet: Das Betriebssystem lädt nur die
-//! Seiten in den RAM, die bei der binären Suche tatsächlich berührt werden.
-//! Selbst mehrere Millionen Signaturen belegen dadurch kaum Arbeitsspeicher und
-//! das Öffnen dauert nur Mikrosekunden.
+//! The file is memory-mapped: the operating system only loads the pages into
+//! RAM that a lookup actually touches. Even millions of signatures therefore use
+//! hardly any memory, and opening the database takes microseconds.
 //!
 //! ## Format (Little Endian)
 //! ```text
-//! Header (64 Byte)
+//! Header (64 bytes)
 //!   0  magic        b"LTSSIG01"
 //!   8  u32 version  = 1
-//!  12  u32 flags    (reserviert)
-//!  16  u64 created  Unix-Zeit
+//!  12  u32 flags    (reserved)
+//!  16  u64 created  Unix time
 //!  24  u64 sha256_count
 //!  32  u64 md5_count
 //!  40  u64 names_count
 //!  48  u64 names_offset
-//!  56  u64 bloom_offset (0 = kein Bloom-Filter)
-//! SHA-256-Einträge: [32 Byte Hash][u32 Namens-ID], aufsteigend sortiert
-//! MD5-Einträge:     [16 Byte Hash][u32 Namens-ID], aufsteigend sortiert
-//! Namenstabelle:    u32 offsets[names_count + 1], danach UTF-8-Bytes
-//! Bloom-Filter:     u64 bit_count, u32 k, u32 reserviert, danach Bits (u64-Wörter)
+//!  56  u64 bloom_offset (0 = no Bloom filter)
+//! SHA-256 records: [32-byte hash][u32 name id], sorted ascending
+//! MD5 records:     [16-byte hash][u32 name id], sorted ascending
+//! Name table:      u32 offsets[names_count + 1], followed by UTF-8 bytes
+//! Bloom filter:    u64 bit_count, u32 k, u32 reserved, followed by bits (u64 words)
 //! ```
 //!
-//! ## Bloom-Filter
-//! Fast alle gescannten Dateien sind sauber. Der Bloom-Filter (12 Bit pro
-//! Signatur, ≈0,3 % Fehlalarmrate) beantwortet diese Anfragen, ohne die großen
-//! Hash-Tabellen anzufassen – so bleibt auch bei Millionen Signaturen nur gut
-//! 1 MB pro Million Einträge im Arbeitsspeicher. Die Bitpositionen werden direkt
-//! aus den (ohnehin zufällig verteilten) Hash-Bytes abgeleitet: keine Zusatzkosten.
+//! ## Bloom filter
+//! Almost every scanned file is clean. The Bloom filter (12 bits per signature,
+//! ≈0.3 % false-positive rate) answers those queries without touching the large
+//! hash tables, so only about 1.5 MB per million signatures stays resident. The
+//! bit positions are derived directly from the (uniformly distributed) hash
+//! bytes, so there is no extra hashing cost.
 
 use memmap2::Mmap;
 use serde::Serialize;
@@ -47,13 +46,13 @@ const BLOOM_K: u32 = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
-    #[error("E/A-Fehler: {0}")]
+    #[error("I/O error: {0}")]
     Io(#[from] io::Error),
-    #[error("ungültige Signaturdatenbank: {0}")]
+    #[error("invalid signature database: {0}")]
     Format(&'static str),
 }
 
-/// Metadaten einer geladenen Datenbank.
+/// Metadata of a loaded database.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct DbInfo {
     pub sha256_count: u64,
@@ -69,32 +68,32 @@ impl DbInfo {
     }
 }
 
-/// Schreibgeschützte, speicherabgebildete Signaturdatenbank.
+/// Read-only, memory-mapped signature database.
 pub struct SignatureDb {
     map: Option<Mmap>,
     info: DbInfo,
     sha_off: usize,
     md5_off: usize,
     names_off: usize,
-    /// (Byte-Offset der Bits, Anzahl Bits, k)
+    /// (byte offset of the bits, number of bits, k)
     bloom: Option<(usize, u64, u32)>,
 }
 
 impl SignatureDb {
-    /// Leere Datenbank (nur eingebaute Signaturen wie EICAR greifen).
+    /// Empty database (only built-in signatures such as EICAR apply).
     pub fn empty() -> Self {
         SignatureDb { map: None, info: DbInfo::default(), sha_off: 0, md5_off: 0, names_off: 0, bloom: None }
     }
 
-    /// Datenbank öffnen und Struktur validieren.
+    /// Open the database and validate its structure.
     pub fn open(path: &Path) -> Result<Self, DbError> {
         let file = File::open(path)?;
-        // SAFETY: Die Datei wird nur lesend abgebildet. Updates schreiben in eine
-        // neue Datei und benennen sie erst um, nachdem diese Instanz geschlossen wurde.
+        // SAFETY: The file is mapped read-only. Updates write a new file and only
+        // rename it after this instance has been closed.
         let map = unsafe { Mmap::map(&file)? };
         #[cfg(unix)]
         {
-            // Zufälliger Zugriff (binäre Suche) – kein Read-Ahead verschwenden.
+            // Random access pattern – don't waste read-ahead.
             let _ = map.advise(memmap2::Advice::Random);
         }
         Self::from_map(map)
@@ -103,10 +102,10 @@ impl SignatureDb {
     fn from_map(map: Mmap) -> Result<Self, DbError> {
         let b = &map[..];
         if b.len() < HEADER_LEN || &b[0..8] != MAGIC {
-            return Err(DbError::Format("falsche Signatur im Dateikopf"));
+            return Err(DbError::Format("bad file magic"));
         }
         if rd_u32(b, 8) != FORMAT_VERSION {
-            return Err(DbError::Format("nicht unterstützte Formatversion"));
+            return Err(DbError::Format("unsupported format version"));
         }
         let created = rd_u64(b, 16);
         let sha_n = rd_u64(b, 24);
@@ -119,25 +118,25 @@ impl SignatureDb {
         let md5_off = sha_n
             .checked_mul(SHA_REC as u64)
             .and_then(|x| x.checked_add(sha_off))
-            .ok_or(DbError::Format("Überlauf"))?;
+            .ok_or(DbError::Format("overflow"))?;
         let md5_end = md5_n
             .checked_mul(MD5_REC as u64)
             .and_then(|x| x.checked_add(md5_off))
-            .ok_or(DbError::Format("Überlauf"))?;
+            .ok_or(DbError::Format("overflow"))?;
         if md5_end != names_off {
-            return Err(DbError::Format("inkonsistente Abschnittsgrößen"));
+            return Err(DbError::Format("inconsistent section sizes"));
         }
         let table_len = names_n
             .checked_add(1)
             .and_then(|x| x.checked_mul(4))
-            .ok_or(DbError::Format("Überlauf"))?;
-        let strings_start = names_off.checked_add(table_len).ok_or(DbError::Format("Überlauf"))?;
+            .ok_or(DbError::Format("overflow"))?;
+        let strings_start = names_off.checked_add(table_len).ok_or(DbError::Format("overflow"))?;
         if strings_start > len {
-            return Err(DbError::Format("Namenstabelle abgeschnitten"));
+            return Err(DbError::Format("name table truncated"));
         }
         let last_off = rd_u32(b, (names_off + names_n * 4) as usize) as u64;
         if strings_start + last_off > len {
-            return Err(DbError::Format("Namensdaten abgeschnitten"));
+            return Err(DbError::Format("name data truncated"));
         }
 
         let bloom_off = rd_u64(b, 56);
@@ -145,13 +144,13 @@ impl SignatureDb {
             None
         } else {
             if bloom_off < strings_start + last_off || bloom_off.checked_add(16).is_none_or(|e| e > len) {
-                return Err(DbError::Format("Bloom-Filter außerhalb der Datei"));
+                return Err(DbError::Format("Bloom filter outside of file"));
             }
             let bits = rd_u64(b, bloom_off as usize);
             let k = rd_u32(b, bloom_off as usize + 8);
-            let bytes = bits.div_ceil(64).checked_mul(8).ok_or(DbError::Format("Überlauf"))?;
+            let bytes = bits.div_ceil(64).checked_mul(8).ok_or(DbError::Format("overflow"))?;
             if bits == 0 || k == 0 || k > 32 || bloom_off + 16 + bytes > len {
-                return Err(DbError::Format("ungültiger Bloom-Filter"));
+                return Err(DbError::Format("invalid Bloom filter"));
             }
             Some((bloom_off as usize + 16, bits, k))
         };
@@ -171,7 +170,7 @@ impl SignatureDb {
         &self.info
     }
 
-    /// Muss beim Scannen zusätzlich MD5 berechnet werden?
+    /// Does scanning need to compute MD5 as well?
     pub fn needs_md5(&self) -> bool {
         self.info.md5_count > 0
     }
@@ -202,13 +201,13 @@ impl SignatureDb {
         })
     }
 
-    /// Interpolationssuche + binäre Suche zum Abschluss.
+    /// Interpolation search, finished off with a binary search.
     ///
-    /// Kryptografische Hashes sind gleichverteilt, daher lässt sich die Position
-    /// eines Schlüssels aus seinen ersten 8 Bytes schätzen. Nach 1–2 Schritten ist
-    /// der Suchbereich winzig: Statt ~20 über die ganze Datei verstreuter Zugriffe
-    /// (binäre Suche) werden nur 1–2 Speicherseiten berührt – das hält den
-    /// eingeblendeten Anteil der Datenbank klein.
+    /// Cryptographic hashes are uniformly distributed, so a key's position can be
+    /// estimated from its first 8 bytes. After 1–2 steps the search range is tiny:
+    /// instead of ~20 accesses scattered across the whole file (binary search),
+    /// only 1–2 memory pages are touched, which keeps the resident part of the
+    /// database small.
     fn lookup(&self, off: usize, n: usize, rec: usize, key: &[u8]) -> Option<&str> {
         let b = self.map.as_deref()?;
         let recs = &b[off..off + n * rec];
@@ -238,7 +237,7 @@ impl SignatureDb {
                 std::cmp::Ordering::Equal => return Some(self.name(rd_u32(recs, mid * rec + klen))),
             }
             if hi_key < lo_key {
-                break; // kann nur bei beschädigter Sortierung passieren
+                break; // can only happen if the sort order is corrupted
             }
         }
         while lo < hi {
@@ -253,7 +252,7 @@ impl SignatureDb {
     }
 
     fn name(&self, id: u32) -> &str {
-        const UNKNOWN: &str = "Malware.Unbekannt";
+        const UNKNOWN: &str = "Malware.Unknown";
         let Some(b) = self.map.as_deref() else { return UNKNOWN };
         let n = self.info.names_count as usize;
         let id = id as usize;
@@ -271,7 +270,7 @@ impl SignatureDb {
     }
 }
 
-/// Bitpositionen per Double Hashing aus den ersten 16 Hash-Bytes.
+/// Bit positions via double hashing of the first 16 hash bytes.
 fn bloom_positions(key: &[u8], bits: u64, k: u32) -> impl Iterator<Item = u64> {
     let h1 = u64::from_le_bytes(key[0..8].try_into().unwrap());
     let h2 = u64::from_le_bytes(key[8..16].try_into().unwrap()) | 1;
@@ -285,7 +284,7 @@ fn rd_u64(b: &[u8], off: usize) -> u64 {
     u64::from_le_bytes(b[off..off + 8].try_into().unwrap())
 }
 
-/// Baut eine neue Datenbank im Speicher auf und schreibt sie sortiert auf die Platte.
+/// Builds a new database in memory and writes it to disk, sorted.
 #[derive(Default)]
 pub struct DbBuilder {
     sha: Vec<([u8; 32], u32)>,
@@ -299,7 +298,7 @@ impl DbBuilder {
         Self::default()
     }
 
-    /// Namen deduplizieren – Millionen Einträge teilen sich wenige Familiennamen.
+    /// Deduplicate names – millions of entries share a few family names.
     pub fn intern(&mut self, name: &str) -> u32 {
         if let Some(&id) = self.name_ids.get(name) {
             return id;
@@ -326,7 +325,7 @@ impl DbBuilder {
         self.len() == 0
     }
 
-    /// Sortieren, Duplikate entfernen und atomar nach `path` schreiben.
+    /// Sort, remove duplicates and write atomically to `path`.
     pub fn write(mut self, path: &Path, created_unix: u64) -> Result<DbInfo, DbError> {
         self.sha.sort_unstable_by_key(|e| e.0);
         self.sha.dedup_by(|a, b| a.0 == b.0);
@@ -366,14 +365,14 @@ impl DbBuilder {
             for n in &self.names {
                 off = off
                     .checked_add(n.len() as u32)
-                    .ok_or(DbError::Format("Namenstabelle zu groß"))?;
+                    .ok_or(DbError::Format("name table too large"))?;
                 w.write_all(&off.to_le_bytes())?;
             }
             for n in &self.names {
                 w.write_all(n.as_bytes())?;
             }
 
-            // Bloom-Filter über alle SHA-256- und MD5-Schlüssel
+            // Bloom filter over all SHA-256 and MD5 keys
             let entries = sha_n + md5_n;
             if entries > 0 {
                 let bits = (entries * BLOOM_BITS_PER_ENTRY).div_ceil(64) * 64;
@@ -410,7 +409,7 @@ mod tests {
         let path = dir.path().join("t.ltsdb");
         let mut b = DbBuilder::new();
         let fam = b.intern("Win.Trojan.Test");
-        let other = b.intern("Andere.Familie");
+        let other = b.intern("Other.Family");
         for i in 0..10_000u32 {
             let mut h = [0u8; 32];
             h[..4].copy_from_slice(&i.wrapping_mul(2_654_435_761).to_be_bytes());
@@ -420,7 +419,7 @@ mod tests {
         let mut dup = [0u8; 32];
         dup[0] = 0xff;
         b.add_sha256(dup, fam);
-        b.add_sha256(dup, fam); // Duplikat
+        b.add_sha256(dup, fam); // duplicate
         b.add_md5([0xab; 16], other);
         let info = b.write(&path, 1234).unwrap();
         assert_eq!(info.sha256_count, 10_001);
@@ -433,12 +432,12 @@ mod tests {
             let mut h = [0u8; 32];
             h[..4].copy_from_slice(&i.wrapping_mul(2_654_435_761).to_be_bytes());
             h[31] = 7;
-            let want = if i % 2 == 0 { "Win.Trojan.Test" } else { "Andere.Familie" };
+            let want = if i % 2 == 0 { "Win.Trojan.Test" } else { "Other.Family" };
             assert_eq!(db.lookup_sha256(&h), Some(want));
         }
         assert_eq!(db.lookup_sha256(&dup), Some("Win.Trojan.Test"));
         assert_eq!(db.lookup_sha256(&[1u8; 32]), None);
-        assert_eq!(db.lookup_md5(&[0xab; 16]), Some("Andere.Familie"));
+        assert_eq!(db.lookup_md5(&[0xab; 16]), Some("Other.Family"));
         assert_eq!(db.lookup_md5(&[0xac; 16]), None);
     }
 
@@ -446,7 +445,7 @@ mod tests {
     fn rejects_garbage_and_truncation() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("bad.ltsdb");
-        std::fs::write(&p, b"kein gueltiges format, aber lang genug fuer einen header ......").unwrap();
+        std::fs::write(&p, b"not a valid format, but long enough to contain a header .........").unwrap();
         assert!(SignatureDb::open(&p).is_err());
 
         let good = dir.path().join("good.ltsdb");
@@ -473,15 +472,15 @@ mod tests {
         b.write(&path, 0).unwrap();
         let db = SignatureDb::open(&path).unwrap();
         assert!(db.bloom.is_some());
-        // keine falschen Negative
+        // no false negatives
         for i in 0..20_000u32 {
             assert!(db.lookup_sha256(&Sha256::digest(i.to_le_bytes()).into()).is_some());
         }
-        // Fehlalarmrate des Filters < 1 %
+        // false-positive rate of the filter < 1 %
         let fp = (100_000u32..200_000)
             .filter(|i| db.bloom_may_contain(&Sha256::digest(i.to_le_bytes())))
             .count();
-        assert!(fp < 1_000, "Bloom-Fehlalarme: {fp}");
+        assert!(fp < 1_000, "Bloom false positives: {fp}");
     }
 
     #[test]
@@ -490,7 +489,7 @@ mod tests {
         let path = dir.path().join("s.ltsdb");
         let mut b = DbBuilder::new();
         let id = b.intern("S");
-        // stark geclusterte Schlüssel (Worst Case für Interpolation)
+        // heavily clustered keys (worst case for interpolation)
         let keys: Vec<[u8; 32]> = (0..5000u32)
             .map(|i| {
                 let mut h = [0u8; 32];

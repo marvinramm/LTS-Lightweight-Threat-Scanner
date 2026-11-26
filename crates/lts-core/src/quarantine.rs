@@ -1,7 +1,6 @@
-//! Quarantäne: Erkannte Dateien werden entschärft (XOR-verschlüsselt) in einen
-//! eigenen Ordner verschoben. Dadurch können sie nicht mehr versehentlich
-//! ausgeführt werden und andere Virenscanner schlagen nicht erneut an.
-//! Wiederherstellen ist jederzeit möglich.
+//! Quarantine: detected files are defused (XOR-obfuscated) and moved into a
+//! dedicated folder. They can no longer be executed by accident and other
+//! antivirus products won't flag them again. Restoring is always possible.
 
 use crate::util::{now_unix, to_hex};
 use serde::{Deserialize, Serialize};
@@ -10,7 +9,7 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
-const KEY: &[u8] = b"LTS-Quarantaene-v1/ungefaehrlich";
+const KEY: &[u8] = b"LTS-Quarantine-v1/defused-files!";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuarantineItem {
@@ -31,7 +30,7 @@ impl Quarantine {
         Quarantine { dir: dir.into() }
     }
 
-    /// Datei in Quarantäne verschieben.
+    /// Move a file into quarantine.
     pub fn add(&self, path: &Path, detection: &str) -> io::Result<QuarantineItem> {
         fs::create_dir_all(&self.dir)?;
         let original_path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
@@ -69,7 +68,7 @@ impl Quarantine {
             sha256: sha,
         };
         crate::util::write_atomic(&self.meta(&id), &serde_json::to_vec_pretty(&item).map_err(io::Error::other)?)?;
-        // Original erst löschen, wenn die Kopie sicher auf der Platte ist.
+        // Only delete the original once the copy is safely on disk.
         if let Err(e) = fs::remove_file(path) {
             let _ = fs::remove_file(self.blob(&id));
             let _ = fs::remove_file(self.meta(&id));
@@ -90,11 +89,11 @@ impl Quarantine {
         v
     }
 
-    /// Datei an den ursprünglichen Ort zurückschreiben (überschreibt nichts).
+    /// Write the file back to its original location (never overwrites).
     pub fn restore(&self, id: &str) -> io::Result<PathBuf> {
         let item = self.get(id)?;
         if item.original_path.exists() {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Am Originalort existiert bereits eine Datei"));
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "A file already exists at the original location"));
         }
         if let Some(parent) = item.original_path.parent() {
             fs::create_dir_all(parent)?;
@@ -119,7 +118,7 @@ impl Quarantine {
         Ok(item.original_path)
     }
 
-    /// Endgültig löschen.
+    /// Delete permanently.
     pub fn delete(&self, id: &str) -> io::Result<()> {
         validate_id(id)?;
         let _ = fs::remove_file(self.blob(id));
@@ -139,12 +138,12 @@ impl Quarantine {
     }
 }
 
-/// IDs stammen aus der UI – Pfad-Traversal ausschließen.
+/// IDs come from the UI – rule out path traversal.
 fn validate_id(id: &str) -> io::Result<()> {
     if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         Ok(())
     } else {
-        Err(io::Error::new(io::ErrorKind::InvalidInput, "ungültige Quarantäne-ID"))
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid quarantine id"))
     }
 }
 
@@ -162,14 +161,14 @@ mod tests {
     fn add_list_restore() {
         let d = tempfile::tempdir().unwrap();
         let q = Quarantine::new(d.path().join("q"));
-        let f = d.path().join("boese.exe");
+        let f = d.path().join("evil.exe");
         let content: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
         fs::write(&f, &content).unwrap();
 
         let item = q.add(&f, "Test.Malware").unwrap();
         assert!(!f.exists());
         let stored = fs::read(d.path().join("q").join(format!("{}.lts", item.id))).unwrap();
-        assert_ne!(stored, content, "muss entschärft gespeichert sein");
+        assert_ne!(stored, content, "must be stored defused");
         assert_eq!(q.list().len(), 1);
 
         let restored = q.restore(&item.id).unwrap();

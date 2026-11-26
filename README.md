@@ -1,145 +1,148 @@
 <div align="center">
 
-<img src="app/src/assets/logo.svg" width="96" alt="LTS Logo" />
+<img src="app/src/assets/logo.svg" width="96" alt="LTS logo" />
 
 # LTS – Lightweight Threat Scanner
 
-**Ressourcenschonender Malware- und Schwachstellenscanner für Windows**
-*(Linux, macOS, Android und iOS folgen)*
+**Resource-efficient malware and vulnerability scanner for Windows**
+*(Linux, macOS, Android and iOS to follow)*
+
+[![CI](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/actions/workflows/ci.yml)
 
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/uebersicht.png" width="49%" alt="Übersicht" />
-  <img src="docs/screenshots/scan.png" width="49%" alt="Laufender Scan" />
+  <img src="docs/screenshots/overview.png" width="49%" alt="Overview" />
+  <img src="docs/screenshots/scan.png" width="49%" alt="Running scan" />
 </p>
 
-## Was LTS macht
+## What LTS does
 
 | | |
 |---|---|
-| 🔍 **Malware-Scan** | Gleicht Dateien per SHA-256/MD5 mit aktuellen Threat-Intelligence-Datenbanken ab (MalwareBazaar, ClamAV, eigene Listen) |
-| 🛡️ **Schwachstellen-Audit** | Prüft über 15 Windows-Härtungseinstellungen, verwundbare Software (CVE-Regeln), offene Ports und die hosts-Datei |
-| 🎭 **Heuristiken** | Erkennt Tarntricks wie `Rechnung.pdf.exe` oder umgedrehte Dateiendungen (RTLO) |
-| 📦 **Quarantäne** | Funde werden entschärft gespeichert und lassen sich jederzeit wiederherstellen |
-| 🪶 **Sparsam** | Wenige MB RAM, Hintergrund-Priorität für CPU und Festplatte, Hash-Cache für Folgescans |
+| 🔍 **Malware scan** | Matches files by SHA-256/MD5 against up-to-date threat-intelligence databases (MalwareBazaar, ClamAV, custom lists) |
+| 🛡️ **Vulnerability audit** | Checks 15+ Windows hardening settings, vulnerable software (CVE rules), open ports and the hosts file |
+| 🎭 **Heuristics** | Detects masquerading tricks such as `Invoice.pdf.exe` or reversed file extensions (RTLO) |
+| 📦 **Quarantine** | Detections are stored defused and can be restored at any time |
+| 🪶 **Lightweight** | A few MB of RAM, background CPU and disk priority, hash cache for repeat scans |
 
-> **LTS ergänzt deinen Virenschutz, statt ihn zu ersetzen.** Lass Microsoft Defender aktiv. LTS ist ein On-Demand-Zweitscanner
-> mit eigenen Datenquellen und zeigt Konfigurationsschwächen, die klassische Virenscanner nicht melden.
+> **LTS complements your antivirus instead of replacing it.** Keep Microsoft Defender enabled. LTS is an on-demand
+> second-opinion scanner with its own data sources, and it reveals configuration weaknesses that classic antivirus products don't report.
 
-## Ressourcenverbrauch (gemessen)
+## Resource usage (measured)
 
-Testsystem: 4 Kerne, 86 366 Dateien / 4,8 GB, Datenbank mit **1 Mio. Signaturen**
+Test system: 4 cores, 86,366 files / 4.8 GB, database with **1 million signatures**
 
-| Szenario | Dauer | CPU | RAM |
+| Scenario | Duration | CPU | RAM |
 |---|---|---|---|
-| Profil *Ausgewogen*, Festplatte kalt | 49 s (I/O-gebunden) | ~20 % eines Kerns | ~2 MB Heap + ~4 MB DB |
-| Profil *Ausgewogen*, Dateien im Cache | 2,4 s (2 GB/s) | 2 Kerne | ~2 MB Heap |
-| Zweiter Scan (Hash-Cache) | **0,8 s** | – | ~2 MB Heap |
-| Profil *Turbo* | 1,4 s (3,6 GB/s) | alle Kerne | ~2 MB Heap |
-| System-Audit | 2 ms | – | < 1 MB |
+| *Balanced* profile, cold disk | 49 s (I/O-bound) | ~20 % of one core | ~2 MB heap + ~4 MB DB |
+| *Balanced* profile, files in page cache | 2.4 s (2 GB/s) | 2 cores | ~2 MB heap |
+| Second scan (hash cache) | **0.8 s** | – | ~2 MB heap |
+| *Turbo* profile | 1.4 s (3.6 GB/s) | all cores | ~2 MB heap |
+| System audit | 2 ms | – | < 1 MB |
 
-Die CLI ist ~3 MB groß, das Web-Frontend der App 37 KB (gzip). Im Leerlauf laufen in der App **keine** Animationen und keine Hintergrundarbeit.
+The CLI binary is ~3 MB, the app's web frontend 37 KB (gzip). While idle, the app runs **no** animations and no background work.
 
-### Warum so sparsam?
+### Why so lightweight?
 
-- **Memory-mapped Signaturdatenbank** – die Datei wird nicht in den RAM geladen; das Betriebssystem blendet nur benötigte Seiten ein.
-- **Bloom-Filter** (12 Bit/Signatur) – über 99 % der sauberen Dateien werden beantwortet, ohne die Hash-Tabellen anzufassen.
-- **Interpolationssuche** – Hashes sind gleichverteilt, daher 1–2 statt ~20 Speicherzugriffe pro Lookup.
-- **Hash-Cache** – unveränderte große Dateien werden nicht erneut gelesen. Gespeichert wird der *Hash*, nicht das Ergebnis – neue Signaturen greifen trotzdem sofort.
-- **Hintergrund-Priorität** – Windows `THREAD_MODE_BACKGROUND_BEGIN` (CPU + I/O), Linux `nice 19` + `ioprio idle`, macOS `PRIO_DARWIN_BG`.
-- **Konstanter Speicher** – begrenzte Arbeitswarteschlange und ein 256-KB-Puffer pro Thread, egal wie viele Dateien.
-- **Gedrosselte UI-Events** – höchstens 4 Fortschrittsmeldungen pro Sekunde; Animationen nur über `transform`/`opacity` (GPU).
+- **Memory-mapped signature database** – the file is not loaded into RAM; the OS only maps the pages that are needed.
+- **Bloom filter** (12 bits/signature) – over 99 % of clean files are answered without touching the hash tables.
+- **Interpolation search** – hashes are uniformly distributed, so a lookup needs 1–2 instead of ~20 memory accesses.
+- **Hash cache** – unchanged large files are not read again. The *hash* is cached, not the verdict, so new signatures still apply immediately.
+- **Background priority** – Windows `THREAD_MODE_BACKGROUND_BEGIN` (CPU + I/O), Linux `nice 19` + `ioprio idle`, macOS `PRIO_DARWIN_BG`.
+- **Constant memory** – a bounded work queue and one 256 KB buffer per thread, no matter how many files.
+- **Throttled UI events** – at most 4 progress updates per second; animations only use `transform`/`opacity` (GPU).
 
-## Schwachstellen-Prüfungen (Windows)
+## Vulnerability checks (Windows)
 
 <img src="docs/screenshots/audit.png" width="60%" align="right" alt="Audit" />
 
-- Windows-Version & Supportende
-- Defender-Echtzeitschutz, SmartScreen, Ransomware-Schutz
-- Firewall (alle Profile)
-- UAC-Stufe & sicherer Desktop
-- Secure Boot, LSA-Schutz, WDigest
-- SMBv1, Remotedesktop/NLA, LLMNR
-- Auto-Login mit Klartext-Passwort
-- AutoRun-Richtlinie
-- Verwundbare Software (z. B. WinRAR, 7-Zip, PuTTY – [`rules/software.json`](crates/lts-core/rules/software.json))
-- Offene, riskante Ports & manipulierte hosts-Datei
+- Windows version & end of support
+- Defender real-time protection, SmartScreen, ransomware protection
+- Firewall (all profiles)
+- UAC level & secure desktop
+- Secure Boot, LSA protection, WDigest
+- SMBv1, Remote Desktop/NLA, LLMNR
+- Automatic sign-in with plain-text password
+- AutoRun policy
+- Vulnerable software (e.g. WinRAR, 7-Zip, PuTTY – [`rules/software.json`](crates/lts-core/rules/software.json))
+- Risky open ports & tampered hosts file
 
-Alle Prüfungen lesen nur – es wird nichts verändert, keine PowerShell gestartet.
+All checks are read-only – nothing is changed, and no PowerShell is spawned.
 
 <br clear="right" />
 
-## Datenquellen
+## Data sources
 
-| Quelle | Einbindung |
+| Source | Integration |
 |---|---|
-| [MalwareBazaar](https://bazaar.abuse.ch) (abuse.ch) | automatisch: Vollexport wöchentlich, neue Samples (48 h) bei jedem Update. Benötigt einen kostenlosen **Auth-Key** von [auth.abuse.ch](https://auth.abuse.ch), einzutragen unter *Einstellungen*. |
-| [ClamAV](https://www.clamav.net) | Import von `main.cvd`/`daily.cvd`/`.hdb`/`.hsb` oder über einen eigenen Mirror (z. B. [`cvdupdate`](https://github.com/Cisco-Talos/cvdupdate)). Die offiziellen ClamAV-Server erlauben keine Fremd-Clients. |
-| Eigene Listen | beliebige SHA-256/MD5-Hashlisten (`.txt`, `.sha256`, `.md5`, `.zip`) |
+| [MalwareBazaar](https://bazaar.abuse.ch) (abuse.ch) | automatic: full export weekly, new samples (48 h) on every update. Requires a free **Auth-Key** from [auth.abuse.ch](https://auth.abuse.ch), entered under *Settings*. |
+| [ClamAV](https://www.clamav.net) | import `main.cvd`/`daily.cvd`/`.hdb`/`.hsb`, or use a private mirror (e.g. [`cvdupdate`](https://github.com/Cisco-Talos/cvdupdate)). The official ClamAV servers don't allow third-party clients. |
+| Custom lists | any SHA-256/MD5 hash lists (`.txt`, `.sha256`, `.md5`, `.zip`) |
 
 ## Installation
 
-Fertige Installer gibt es unter **Releases** (sobald ein Tag `v*` gesetzt ist, baut GitHub Actions automatisch `.msi` und `-setup.exe`).
+Ready-made installers are published under **Releases** (pushing a `v*` tag makes GitHub Actions build the `.msi` and `-setup.exe` automatically).
 
-### Selbst bauen (Windows)
+### Building it yourself (Windows)
 
-Voraussetzungen: [Rust](https://rustup.rs), [Node.js 22+](https://nodejs.org), *Visual Studio Build Tools* mit „Desktopentwicklung mit C++“. WebView2 ist in Windows 10/11 bereits enthalten.
+Requirements: [Rust](https://rustup.rs), [Node.js 22+](https://nodejs.org), *Visual Studio Build Tools* with "Desktop development with C++". WebView2 ships with Windows 10/11.
 
 ```powershell
 git clone https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner
 cd LTS-Lightweight-Threat-Scanner\app
 npm install
-npx tauri dev      # Entwicklungsmodus
-npx tauri build    # Installer in target\release\bundle\
+npx tauri dev      # development mode
+npx tauri build    # installers in target\release\bundle\
 ```
 
-Oberfläche ohne Backend im Browser ansehen: `VITE_MOCK=1 npm run dev`
+Preview the UI in a browser without the backend: `VITE_MOCK=1 npm run dev`
 
-## Kommandozeile
+## Command line
 
 ```text
-lts scan [PFADE] [--full] [--profile eco|balanced|turbo] [--quarantine] [--json]
+lts scan [PATHS] [--full] [--profile eco|balanced|turbo] [--quarantine] [--json]
 lts audit [--json]
 lts update [--full]
-lts db info | import <DATEIEN> | rebuild
+lts db info | import <FILES> | rebuild
 lts quarantine list | restore <ID> | delete <ID>
 ```
 
-Exit-Codes: `0` sauber, `1` Malware bzw. Schwachstelle gefunden, `2` Fehler – geeignet für Skripte und geplante Aufgaben.
-Testen lässt sich die Erkennung gefahrlos mit der [EICAR-Testdatei](https://www.eicar.org/download-anti-malware-testfile/).
+Exit codes: `0` clean, `1` malware or vulnerability found, `2` error – suitable for scripts and scheduled tasks.
+Detection can be tested safely with the [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/).
 
-## Architektur
+## Architecture
 
 ```text
-crates/lts-core   Scan-Engine (Rust): db · import · scanner · cache · audit · quarantine · update
-crates/lts-cli    Kommandozeile `lts`
-app/              Desktop-App: Tauri 2 (Rust) + Svelte 5
-  src-tauri/      Commands & Events → lts-core
-  src/            Oberfläche (Ansichten, Design-System, Mock-Backend)
+crates/lts-core   scan engine (Rust): db · import · scanner · cache · audit · quarantine · update
+crates/lts-cli    command-line tool `lts`
+app/              desktop app: Tauri 2 (Rust) + Svelte 5
+  src-tauri/      commands & events → lts-core
+  src/            UI (views, design system, mock backend)
 ```
 
-Tauri nutzt die WebView des Betriebssystems statt eines mitgelieferten Chromium (Electron) – das spart typischerweise 100–200 MB RAM.
+Tauri uses the operating system's WebView instead of bundling Chromium (Electron), which typically saves 100–200 MB of RAM.
 
-## Grenzen (ehrlich)
+## Limitations (honestly)
 
-- **Hash-basierte Erkennung findet nur bekannte Dateien.** Schon ein verändertes Byte ergibt einen neuen Hash. Gegen neue oder polymorphe Malware schützt der Echtzeitschutz mit Verhaltensanalyse (Defender) deutlich besser.
-- **Kein Echtzeitschutz** – LTS scannt auf Abruf. Das ist gewollt: zwei Echtzeit-Scanner gleichzeitig verursachen Konflikte.
-- Ohne Administratorrechte werden geschützte Systemordner übersprungen.
-- Der Installer ist (noch) nicht code-signiert → Windows SmartScreen warnt beim ersten Start.
+- **Hash-based detection only finds known files.** Changing a single byte produces a new hash. Real-time protection with behavioural analysis (Defender) protects much better against new or polymorphic malware.
+- **No real-time protection** – LTS scans on demand. This is intentional: two real-time scanners at once cause conflicts.
+- Without administrator rights, protected system folders are skipped.
+- The installer is not code-signed (yet) → Windows SmartScreen warns on first launch.
 
 ## Roadmap
 
-- [x] Windows: Scan-Engine, Audit, Quarantäne, Desktop-App
-- [x] Linux-Audit (SSH, Firewall, ASLR, Updates, …) in der Engine
-- [ ] YARA-Regeln (über `yara-x`) für Muster- statt nur Hash-Erkennung
-- [ ] ClamAV-Mustersignaturen (`.ndb`/`.ldb`)
-- [ ] Geplante Scans & Tray-Icon
-- [ ] Abgleich installierter Software mit NVD / CISA KEV
-- [ ] Linux- und macOS-App (Engine läuft bereits)
-- [ ] Android (App-/APK-Prüfung, Berechtigungs-Audit)
-- [ ] iOS (Konfigurations-Audit – Datei-Scans erlaubt iOS nicht)
+- [x] Windows: scan engine, audit, quarantine, desktop app
+- [x] Linux audit (SSH, firewall, ASLR, updates, …) in the engine
+- [ ] YARA rules (via `yara-x`) for pattern-based instead of hash-only detection
+- [ ] ClamAV pattern signatures (`.ndb`/`.ldb`)
+- [ ] Scheduled scans & tray icon
+- [ ] Matching installed software against NVD / CISA KEV
+- [ ] German UI translation (i18n)
+- [ ] Linux and macOS app (the engine already runs there)
+- [ ] Android (app/APK checks, permission audit)
+- [ ] iOS (configuration audit – iOS doesn't allow file scanning)
 
-## Lizenz
+## License
 
-Noch nicht festgelegt.
+Not decided yet.

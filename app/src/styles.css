@@ -1,8 +1,8 @@
-/* ───────────── LTS Design-System ─────────────
-   Leistungsregeln für Animationen:
-   1. Nur transform/opacity animieren (GPU-Compositing, kein Layout/Paint).
-   2. Keine Endlos-Animationen im Leerlauf – nur während aktiver Vorgänge.
-   3. Bei verstecktem Fenster pausieren, „Bewegung reduzieren“ respektieren. */
+/* ───────────── LTS design system ─────────────
+   Performance rules for animations:
+   1. Only animate transform/opacity (GPU compositing, no layout/paint).
+   2. No infinite animations while idle – only during active operations.
+   3. Pause while the window is hidden, respect "reduce motion". */
 
 :root {
   --bg: #0a0f1c;
@@ -64,7 +64,7 @@ a { color: var(--accent); }
 code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .selectable { user-select: text; }
 
-/* ───────── Bausteine ───────── */
+/* ───────── Building blocks ───────── */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -136,7 +136,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   user-select: text;
 }
 
-/* Segment-Schalter */
+/* Segmented control */
 .seg {
   display: inline-flex;
   padding: 4px;
@@ -161,7 +161,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset; }
 
-/* Schalter */
+/* Toggle switch */
 .switch { position: relative; width: 42px; height: 24px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
 .switch span {
@@ -178,7 +178,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .switch input:checked + span::after { transform: translateX(18px); background: var(--accent); }
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* Fortschrittsbalken: scaleX statt width → kein Layout */
+/* Progress bar: scaleX instead of width → no layout */
 .bar { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; position: relative; }
 .bar > i {
   position: absolute; inset: 0; transform-origin: left; background: var(--accent-grad);
@@ -197,7 +197,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 
 .scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 
-/* ───────── Animationen (einmalig) ───────── */
+/* ───────── Animations (one-shot) ───────── */
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
@@ -208,12 +208,12 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 .stagger > * { animation: enter 0.4s var(--ease) both; animation-delay: calc(min(var(--i, 0), 10) * 35ms); }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; }
 
-/* Bewegung global abschaltbar */
+/* Motion can be disabled globally */
 html[data-motion='off'] *, html[data-motion='off'] *::before, html[data-motion='off'] *::after {
   animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
-/* Fenster minimiert/verdeckt → nichts animieren */
+/* Window minimized/hidden → animate nothing */
 html.window-hidden *, html.window-hidden *::before, html.window-hidden *::after { animation-play-state: paused !important; }

@@ -1,4 +1,5 @@
-const nf = new Intl.NumberFormat('de-DE');
+// Numbers and dates follow the user's system locale
+const nf = new Intl.NumberFormat();
 
 export const num = (n: number) => nf.format(n);
 
@@ -10,7 +11,7 @@ export function bytes(b: number): string {
     v /= 1024;
     i++;
   }
-  return i === 0 ? `${b} B` : `${v.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ${u[i]}`;
+  return i === 0 ? `${b} B` : `${v.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${u[i]}`;
 }
 
 export function duration(ms: number): string {
@@ -22,25 +23,25 @@ export function duration(ms: number): string {
 }
 
 export function ago(unix: number): string {
-  if (!unix) return 'nie';
+  if (!unix) return 'never';
   const d = Date.now() / 1000 - unix;
-  if (d < 60) return 'gerade eben';
-  if (d < 3600) return `vor ${Math.floor(d / 60)} min`;
-  if (d < 86400) return `vor ${Math.floor(d / 3600)} h`;
+  if (d < 60) return 'just now';
+  if (d < 3600) return `${Math.floor(d / 60)} min ago`;
+  if (d < 86400) return `${Math.floor(d / 3600)} h ago`;
   const days = Math.floor(d / 86400);
-  return days === 1 ? 'gestern' : `vor ${days} Tagen`;
+  return days === 1 ? 'yesterday' : `${days} days ago`;
 }
 
 export function dateTime(unix: number): string {
-  return new Date(unix * 1000).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(unix * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export const severityLabel: Record<string, string> = {
-  critical: 'Kritisch',
-  high: 'Hoch',
-  medium: 'Mittel',
-  low: 'Niedrig',
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
   info: 'Info',
 };
 
-export const profileLabel: Record<string, string> = { eco: 'Eco', balanced: 'Ausgewogen', turbo: 'Turbo' };
+export const profileLabel: Record<string, string> = { eco: 'Eco', balanced: 'Balanced', turbo: 'Turbo' };

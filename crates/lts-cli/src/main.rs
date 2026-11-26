@@ -1,4 +1,4 @@
-//! `lts` – Kommandozeile für LTS – Lightweight Threat Scanner.
+//! `lts` – command-line interface of LTS – Lightweight Threat Scanner.
 
 use clap::{Parser, Subcommand, ValueEnum};
 use lts_core::audit::{self, Status};
@@ -6,14 +6,14 @@ use lts_core::config::Settings;
 use lts_core::quarantine::Quarantine;
 use lts_core::{paths, DetectionKind, ScanControl, ScanEvent, ScanOptions, ScanProfile, SignatureDb};
 use std::io::{IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(name = "lts", version, about = "LTS – Lightweight Threat Scanner", long_about = None)]
 struct Cli {
-    /// Ausgabe als JSON (für Skripte)
+    /// Output JSON (for scripts)
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -22,40 +22,40 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Dateien/Ordner nach Schadsoftware durchsuchen
+    /// Scan files/folders for malware
     Scan {
-        /// Pfade (leer = Schnellscan)
+        /// Paths (empty = quick scan)
         paths: Vec<PathBuf>,
-        /// Vollständiger Systemscan
+        /// Full system scan
         #[arg(long, conflicts_with = "paths")]
         full: bool,
-        /// Leistungsprofil
+        /// Performance profile
         #[arg(long, value_enum)]
         profile: Option<Profile>,
-        /// Anzahl Threads (überschreibt das Profil)
+        /// Number of threads (overrides the profile)
         #[arg(long)]
         threads: Option<usize>,
-        /// Funde automatisch in Quarantäne verschieben
+        /// Move detections into quarantine automatically
         #[arg(long)]
         quarantine: bool,
-        /// Hash-Cache nicht verwenden
+        /// Don't use the hash cache
         #[arg(long)]
         no_cache: bool,
     },
-    /// System auf Schwachstellen und unsichere Einstellungen prüfen
+    /// Check the system for vulnerabilities and insecure settings
     Audit,
-    /// Signaturdatenbanken aktualisieren
+    /// Update the signature databases
     Update {
-        /// Vollständigen MalwareBazaar-Export erzwingen
+        /// Force downloading the full MalwareBazaar export
         #[arg(long)]
         full: bool,
     },
-    /// Signaturdatenbank verwalten
+    /// Manage the signature database
     Db {
         #[command(subcommand)]
         cmd: DbCmd,
     },
-    /// Quarantäne verwalten
+    /// Manage the quarantine
     Quarantine {
         #[command(subcommand)]
         cmd: QCmd,
@@ -64,18 +64,21 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum DbCmd {
-    /// Informationen zur geladenen Datenbank
+    /// Show information about the database
     Info,
-    /// Eigene Signaturdatei hinzufügen (txt/sha256/md5/hdb/hsb/cvd/zip) und neu bauen
+    /// Add custom signature files (txt/sha256/md5/hdb/hsb/cvd/zip) and rebuild
     Import { files: Vec<PathBuf> },
-    /// Datenbank aus dem Feed-Ordner neu bauen (offline)
+    /// Rebuild the database from the feed folder (offline)
     Rebuild,
 }
 
 #[derive(Subcommand)]
 enum QCmd {
+    /// List quarantined files
     List,
+    /// Restore a file to its original location
     Restore { id: String },
+    /// Delete a quarantined file permanently
     Delete { id: String },
 }
 
@@ -102,7 +105,8 @@ fn main() -> ExitCode {
     let settings = Settings::load(&data);
     let res = match cli.cmd {
         Cmd::Scan { paths: p, full, profile, threads, quarantine, no_cache } => {
-            cmd_scan(&data, &settings, p, full, profile, threads, quarantine, no_cache, cli.json)
+            let args = ScanArgs { paths: p, full, profile, threads, quarantine, no_cache, json: cli.json };
+            cmd_scan(&data, &settings, args)
         }
         Cmd::Audit => cmd_audit(cli.json),
         Cmd::Update { full } => cmd_update(&data, &settings, full, cli.json),
@@ -112,7 +116,7 @@ fn main() -> ExitCode {
     match res {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("Fehler: {e}");
+            eprintln!("Error: {e}");
             ExitCode::from(2)
         }
     }
@@ -120,49 +124,47 @@ fn main() -> ExitCode {
 
 type Res = Result<ExitCode, Box<dyn std::error::Error>>;
 
-fn open_db(data: &std::path::Path) -> SignatureDb {
-    let p = lts_core::update::db_path(data);
-    match SignatureDb::open(&p) {
+fn open_db(data: &Path) -> SignatureDb {
+    match SignatureDb::open(&lts_core::update::db_path(data)) {
         Ok(db) => db,
         Err(_) => {
-            eprintln!("Hinweis: Keine Signaturdatenbank gefunden – nur eingebaute Signaturen und Heuristiken aktiv. `lts update` ausführen.");
+            eprintln!("Note: no signature database found – only built-in signatures and heuristics are active. Run `lts update`.");
             SignatureDb::empty()
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn cmd_scan(
-    data: &std::path::Path,
-    s: &Settings,
-    p: Vec<PathBuf>,
+struct ScanArgs {
+    paths: Vec<PathBuf>,
     full: bool,
     profile: Option<Profile>,
     threads: Option<usize>,
     quarantine: bool,
     no_cache: bool,
     json: bool,
-) -> Res {
-    let roots = if full {
+}
+
+fn cmd_scan(data: &Path, s: &Settings, a: ScanArgs) -> Res {
+    let roots = if a.full {
         paths::full_scan_roots()
-    } else if p.is_empty() {
+    } else if a.paths.is_empty() {
         paths::quick_scan_paths()
     } else {
-        p
+        a.paths
     };
     let mut o = ScanOptions::new(roots);
-    o.profile = profile.map(Into::into).unwrap_or(s.profile);
-    o.threads = threads;
+    o.profile = a.profile.map(Into::into).unwrap_or(s.profile);
+    o.threads = a.threads;
     o.heuristics = s.heuristics;
-    o.max_file_size = s.max_file_size_mb * 1024 * 1024;
+    o.max_file_size = s.max_file_size_mb.saturating_mul(1024 * 1024);
     o.excludes.extend(s.excludes.iter().cloned());
-    if !no_cache {
+    if !a.no_cache {
         o.cache_path = Some(data.join("hash.cache"));
     }
     let db = open_db(data);
     let control = Arc::new(ScanControl::new());
     {
-        // Erstes Strg+C: sauber abbrechen (Cache wird gespeichert), zweites: sofort beenden
+        // First Ctrl+C: cancel cleanly (the cache is saved), second: exit immediately
         let c = control.clone();
         let _ = ctrlc::set_handler(move || {
             if c.is_cancelled() {
@@ -171,10 +173,11 @@ fn cmd_scan(
             c.cancel();
         });
     }
+    let json = a.json;
     let tty = std::io::stderr().is_terminal() && !json;
     if !json {
         eprintln!(
-            "LTS {} – Scanne {} Pfad(e) | Profil {:?} | {} Signaturen",
+            "LTS {} – scanning {} path(s) | profile {:?} | {} signatures",
             lts_core::VERSION,
             o.roots.len(),
             o.profile,
@@ -186,7 +189,7 @@ fn cmd_scan(
             let mut e = std::io::stderr().lock();
             let _ = write!(
                 e,
-                "\r\x1b[2K{} Dateien | {} gelesen | {} aus Cache | {} Funde",
+                "\r\x1b[2K{} files | {} read | {} from cache | {} detections",
                 pr.files_scanned,
                 human_bytes(pr.bytes_read),
                 pr.files_from_cache,
@@ -197,7 +200,7 @@ fn cmd_scan(
         ScanEvent::Threat(d) if !json => {
             let tag = match d.kind {
                 DetectionKind::Signature => "MALWARE",
-                DetectionKind::Heuristic => "VERDÄCHTIG",
+                DetectionKind::Heuristic => "SUSPICIOUS",
                 DetectionKind::Test => "TEST",
             };
             eprintln!("\r\x1b[2K[{tag}] {} → {}", d.path.display(), d.name);
@@ -209,12 +212,12 @@ fn cmd_scan(
     }
 
     let mut quarantined = Vec::new();
-    if quarantine {
+    if a.quarantine {
         let q = Quarantine::new(data.join("quarantine"));
         for d in summary.detections.iter().filter(|d| d.kind != DetectionKind::Heuristic) {
             match q.add(&d.path, &d.name) {
                 Ok(item) => quarantined.push(item),
-                Err(e) => eprintln!("Quarantäne fehlgeschlagen für {}: {e}", d.path.display()),
+                Err(e) => eprintln!("Quarantine failed for {}: {e}", d.path.display()),
             }
         }
     }
@@ -224,17 +227,17 @@ fn cmd_scan(
     } else {
         let secs = summary.duration_ms as f64 / 1000.0;
         println!(
-            "Fertig in {secs:.1} s: {} Dateien geprüft ({} aus Cache), {} gelesen ({}/s), {} übersprungen, {} Fund(e){}",
+            "Done in {secs:.1} s: {} files checked ({} from cache), {} read ({}/s), {} skipped, {} detection(s){}",
             summary.files_scanned,
             summary.files_from_cache,
             human_bytes(summary.bytes_read),
             human_bytes((summary.bytes_read as f64 / secs.max(0.001)) as u64),
             summary.files_skipped,
             summary.detections.len(),
-            if summary.cancelled { " – ABGEBROCHEN" } else { "" }
+            if summary.cancelled { " – CANCELLED" } else { "" }
         );
         if !quarantined.is_empty() {
-            println!("{} Datei(en) in Quarantäne verschoben.", quarantined.len());
+            println!("{} file(s) moved to quarantine.", quarantined.len());
         }
     }
     Ok(if summary.detections.iter().any(|d| d.kind == DetectionKind::Signature) { ExitCode::from(1) } else { ExitCode::SUCCESS })
@@ -246,7 +249,7 @@ fn cmd_audit(json: bool) -> Res {
         println!("{}", serde_json::to_string_pretty(&r)?);
         return Ok(ExitCode::SUCCESS);
     }
-    println!("Sicherheitswert: {}/100  ({}, {} ms)\n", r.score, r.platform, r.duration_ms);
+    println!("Security score: {}/100  ({}, {} ms)\n", r.score, r.platform, r.duration_ms);
     for f in &r.findings {
         let icon = match f.status {
             Status::Pass => "✔",
@@ -265,7 +268,7 @@ fn cmd_audit(json: bool) -> Res {
     Ok(if r.findings.iter().any(|f| f.status == Status::Fail) { ExitCode::from(1) } else { ExitCode::SUCCESS })
 }
 
-fn cmd_update(data: &std::path::Path, s: &Settings, full: bool, json: bool) -> Res {
+fn cmd_update(data: &Path, s: &Settings, full: bool, json: bool) -> Res {
     let cfg = lts_core::update::UpdateConfig {
         data_dir: data.to_path_buf(),
         abuse_ch_auth_key: s.abuse_ch_auth_key.clone(),
@@ -276,7 +279,7 @@ fn cmd_update(data: &std::path::Path, s: &Settings, full: bool, json: bool) -> R
         if !json {
             match ev {
                 lts_core::update::UpdateEvent::Download { source, bytes } => eprint!("\r\x1b[2K↓ {source}: {}", human_bytes(bytes)),
-                lts_core::update::UpdateEvent::Build => eprintln!("\r\x1b[2KBaue Datenbank …"),
+                lts_core::update::UpdateEvent::Build => eprintln!("\r\x1b[2KBuilding database …"),
             }
         }
     })?;
@@ -284,14 +287,14 @@ fn cmd_update(data: &std::path::Path, s: &Settings, full: bool, json: bool) -> R
         println!("{}", serde_json::to_string_pretty(&r)?);
     } else {
         for e in &r.errors {
-            eprintln!("Warnung: {e}");
+            eprintln!("Warning: {e}");
         }
-        println!("Datenbank: {} SHA-256 + {} MD5 Signaturen ({})", r.info.sha256_count, r.info.md5_count, human_bytes(r.info.file_size));
+        println!("Database: {} SHA-256 + {} MD5 signatures ({})", r.info.sha256_count, r.info.md5_count, human_bytes(r.info.file_size));
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_db(data: &std::path::Path, cmd: DbCmd, json: bool) -> Res {
+fn cmd_db(data: &Path, cmd: DbCmd, json: bool) -> Res {
     match cmd {
         DbCmd::Info => {
             let db = open_db(data);
@@ -299,13 +302,20 @@ fn cmd_db(data: &std::path::Path, cmd: DbCmd, json: bool) -> Res {
                 println!("{}", serde_json::to_string_pretty(db.info())?);
             } else {
                 let i = db.info();
-                println!("SHA-256: {}\nMD5: {}\nFamilien: {}\nGröße: {}\nErstellt: Unix {}", i.sha256_count, i.md5_count, i.names_count, human_bytes(i.file_size), i.created_unix);
+                println!(
+                    "SHA-256:  {}\nMD5:      {}\nFamilies: {}\nSize:     {}\nCreated:  Unix {}",
+                    i.sha256_count,
+                    i.md5_count,
+                    i.names_count,
+                    human_bytes(i.file_size),
+                    i.created_unix
+                );
             }
         }
         DbCmd::Import { files } => {
             for f in &files {
                 let dest = lts_core::update::add_custom_source(data, f)?;
-                eprintln!("Übernommen: {}", dest.display());
+                eprintln!("Added: {}", dest.display());
             }
             return cmd_db(data, DbCmd::Rebuild, json);
         }
@@ -317,14 +327,14 @@ fn cmd_db(data: &std::path::Path, cmd: DbCmd, json: bool) -> Res {
                 for s in &stats {
                     println!("  {}: {} SHA-256, {} MD5", s.source, s.sha256, s.md5);
                 }
-                println!("Datenbank neu gebaut: {} Signaturen", info.total());
+                println!("Database rebuilt: {} signatures", info.total());
             }
         }
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_quarantine(data: &std::path::Path, cmd: QCmd, json: bool) -> Res {
+fn cmd_quarantine(data: &Path, cmd: QCmd, json: bool) -> Res {
     let q = Quarantine::new(data.join("quarantine"));
     match cmd {
         QCmd::List => {
@@ -332,17 +342,17 @@ fn cmd_quarantine(data: &std::path::Path, cmd: QCmd, json: bool) -> Res {
             if json {
                 println!("{}", serde_json::to_string_pretty(&items)?);
             } else if items.is_empty() {
-                println!("Quarantäne ist leer.");
+                println!("Quarantine is empty.");
             } else {
                 for i in items {
                     println!("{}  {}  {}", i.id, i.detection, i.original_path.display());
                 }
             }
         }
-        QCmd::Restore { id } => println!("Wiederhergestellt: {}", q.restore(&id)?.display()),
+        QCmd::Restore { id } => println!("Restored: {}", q.restore(&id)?.display()),
         QCmd::Delete { id } => {
             q.delete(&id)?;
-            println!("Gelöscht.");
+            println!("Deleted.");
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -356,5 +366,9 @@ fn human_bytes(b: u64) -> String {
         v /= 1024.0;
         i += 1;
     }
-    if i == 0 { format!("{b} B") } else { format!("{v:.1} {}", U[i]) }
+    if i == 0 {
+        format!("{b} B")
+    } else {
+        format!("{v:.1} {}", U[i])
+    }
 }

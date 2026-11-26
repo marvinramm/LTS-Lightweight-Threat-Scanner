@@ -1,23 +1,22 @@
-//! Prioritätssteuerung: Scan-Threads laufen im Hintergrundmodus des
-//! Betriebssystems und geben CPU **und** Festplatte sofort frei, sobald andere
-//! Programme sie brauchen.
+//! Priority control: scan threads run in the operating system's background mode
+//! and immediately yield CPU **and** disk as soon as other programs need them.
 
-/// Aktuellen Thread auf niedrige CPU- und E/A-Priorität setzen.
-/// Fehler werden ignoriert – im schlimmsten Fall läuft der Scan normal weiter.
+/// Lower the current thread's CPU and I/O priority.
+/// Errors are ignored – at worst the scan simply runs at normal priority.
 pub fn enter_background_mode() {
     #[cfg(windows)]
-    // SAFETY: Reine Win32-Aufrufe auf den eigenen Thread-Pseudohandle.
+    // SAFETY: Plain Win32 calls on the current thread's pseudo handle.
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
-        // Senkt CPU-, E/A- und Speicherpriorität des Threads.
+        // Lowers the thread's CPU, I/O and memory priority.
         SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
     }
 
     #[cfg(target_os = "linux")]
-    // SAFETY: Syscalls betreffen nur den eigenen Thread (TID).
+    // SAFETY: The syscalls only affect the current thread (TID).
     unsafe {
         let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
-        // Unter Linux wirkt setpriority mit einer TID nur auf diesen Thread.
+        // On Linux, setpriority with a TID only affects that thread.
         libc::setpriority(libc::PRIO_PROCESS, tid, 19);
         const IOPRIO_WHO_PROCESS: libc::c_long = 1;
         const IOPRIO_CLASS_IDLE: libc::c_long = 3;
@@ -26,7 +25,7 @@ pub fn enter_background_mode() {
     }
 
     #[cfg(target_os = "macos")]
-    // SAFETY: Setzt die Darwin-Hintergrundklasse nur für den aktuellen Thread.
+    // SAFETY: Sets the Darwin background class for the current thread only.
     unsafe {
         libc::setpriority(libc::PRIO_DARWIN_THREAD, 0, libc::PRIO_DARWIN_BG);
     }

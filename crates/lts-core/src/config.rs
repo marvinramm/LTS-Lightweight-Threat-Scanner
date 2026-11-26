@@ -1,5 +1,6 @@
 //! Settings shared by the CLI and the desktop app (`config.json`).
 
+use crate::lang::LangPref;
 use crate::scanner::ScanProfile;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,54 @@ pub struct Settings {
     pub animations: bool,
     /// Desktop app: install new LTS releases automatically.
     pub auto_install_updates: bool,
+    /// UI language (`auto` follows the system).
+    pub language: LangPref,
+    /// Deep scan: look inside ZIP-based archives (zip, jar, apk, docx, …).
+    pub scan_archives: bool,
+    /// Deep scan: also check the executables of running programs.
+    pub scan_processes: bool,
+    /// Deep scan: also check programs started automatically (autostart, services, tasks).
+    pub scan_autostart: bool,
+    /// Desktop app: start with the system, minimized to the tray.
+    pub start_with_system: bool,
+    /// Desktop app: closing the window keeps LTS running in the tray.
+    pub close_to_tray: bool,
+    /// Desktop app: show a notification when a background scan finds something.
+    pub notifications: bool,
+    /// Desktop app: scheduled background scan.
+    pub schedule: Schedule,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScheduleInterval {
+    #[default]
+    Off,
+    Daily,
+    Weekly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScheduledKind {
+    #[default]
+    Quick,
+    Full,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Schedule {
+    pub interval: ScheduleInterval,
+    pub kind: ScheduledKind,
+    /// Local hour (0–23) from which the scan may start.
+    pub hour: u8,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Schedule { interval: ScheduleInterval::Weekly, kind: ScheduledKind::Quick, hour: 12 }
+    }
 }
 
 impl Default for Settings {
@@ -39,11 +88,23 @@ impl Default for Settings {
             auto_update: true,
             animations: true,
             auto_install_updates: true,
+            language: LangPref::Auto,
+            scan_archives: true,
+            scan_processes: true,
+            scan_autostart: true,
+            start_with_system: false,
+            close_to_tray: true,
+            notifications: true,
+            schedule: Schedule::default(),
         }
     }
 }
 
 impl Settings {
+    pub fn lang(&self) -> crate::lang::Lang {
+        self.language.resolve()
+    }
+
     pub fn path(data_dir: &Path) -> PathBuf {
         data_dir.join("config.json")
     }

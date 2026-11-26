@@ -1,6 +1,8 @@
 //! Matches installed software against known vulnerabilities (`rules/software.json`).
 
 use super::{Finding, Severity, Status};
+use crate::lang::Lang;
+use crate::tr;
 use serde::Deserialize;
 use std::cmp::Ordering;
 
@@ -24,8 +26,10 @@ struct Rule {
     fixed_in: Option<String>,
     severity: Severity,
     title: String,
+    title_de: String,
     cve: Vec<String>,
     remediation: String,
+    remediation_de: String,
 }
 
 const RULES_JSON: &str = include_str!("../../rules/software.json");
@@ -43,7 +47,7 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
 }
 
 /// Check installed software against the rules.
-pub fn evaluate(installed: &[InstalledSoftware]) -> Vec<Finding> {
+pub fn evaluate(l: Lang, installed: &[InstalledSoftware]) -> Vec<Finding> {
     let rules: RuleFile = match serde_json::from_str(RULES_JSON) {
         Ok(r) => r,
         Err(_) => return Vec::new(),
@@ -65,12 +69,14 @@ pub fn evaluate(installed: &[InstalledSoftware]) -> Vec<Finding> {
             }
             let cves = if r.cve.is_empty() { String::new() } else { format!(" ({})", r.cve.join(", ")) };
             let detail = match &r.fixed_in {
-                Some(f) => format!("Installed: {} {} – fixed in version {f}{cves}", sw.name, version),
-                None => format!("Installed: {} {}{cves}", sw.name, version),
+                Some(f) => tr!(l,
+                    format!("Installed: {} {} – fixed in version {f}{cves}", sw.name, version),
+                    format!("Installiert: {} {} – sicher ab Version {f}{cves}", sw.name, version)),
+                None => tr!(l, format!("Installed: {} {}{cves}", sw.name, version), format!("Installiert: {} {}{cves}", sw.name, version)),
             };
             out.push(
-                Finding::new(&format!("sw-{}", r.id), "Software", &r.title, Status::Fail, r.severity, detail)
-                    .fix(r.remediation.clone()),
+                Finding::new(&format!("sw-{}", r.id), "Software", tr!(l, &r.title, &r.title_de), Status::Fail, r.severity, detail)
+                    .fix(tr!(l, r.remediation.clone(), r.remediation_de.clone())),
             );
         }
     }
@@ -105,7 +111,7 @@ mod tests {
 
     #[test]
     fn rules_parse_and_match() {
-        let f = evaluate(&[
+        let f = evaluate(Lang::En, &[
             sw("WinRAR 7.01 (64-bit)", "7.01.0"),
             sw("7-Zip 25.01 (x64)", "25.01"),
             sw("PuTTY release 0.80 (64-bit)", ""),
@@ -114,5 +120,7 @@ mod tests {
         ]);
         let ids: Vec<_> = f.iter().map(|f| f.id.as_str()).collect();
         assert_eq!(ids, ["sw-flash-eol", "sw-putty-cve-2024-31497", "sw-winrar-cve-2025-8088"]);
+        let de = evaluate(Lang::De, &[sw("WinRAR 7.01 (64-bit)", "7.01.0")]);
+        assert!(de[0].detail.starts_with("Installiert:"));
     }
 }

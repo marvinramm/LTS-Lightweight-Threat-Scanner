@@ -4,6 +4,7 @@
   import { api, type QuarantineItem } from '../lib/api';
   import { refreshOverview, toast } from '../lib/store.svelte';
   import { bytes, dateTime } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
 
   let items = $state<QuarantineItem[] | null>(null);
   let confirmDelete = $state<string | null>(null);
@@ -16,7 +17,7 @@
   async function restore(i: QuarantineItem) {
     try {
       const p = await api.restore(i.id);
-      toast('warn', `Restored: ${p}`);
+      toast('warn', t('Restored: {p}', { p }));
     } catch (e) {
       toast('error', String(e));
     }
@@ -32,7 +33,7 @@
     }
     try {
       await api.deleteQuarantined(i.id);
-      toast('ok', 'File permanently deleted.');
+      toast('ok', t('File permanently deleted.'));
     } catch (e) {
       toast('error', String(e));
     }
@@ -43,15 +44,15 @@
 </script>
 
 <header class="head">
-  <h1>Quarantine</h1>
-  <p class="muted">Isolated files are stored defused and cannot be executed.</p>
+  <h1>{t('Quarantine')}</h1>
+  <p class="muted">{t('Isolated files are stored defused and cannot be executed.')}</p>
 </header>
 
 {#if items && items.length === 0}
   <section class="card empty enter">
     <div class="ico"><Icon name="quarantine" size={32} /></div>
-    <h2>Quarantine is empty</h2>
-    <p class="muted">After a scan you can move detected threats here.</p>
+    <h2>{t('Quarantine is empty')}</h2>
+    <p class="muted">{t('After a scan you can move detected threats here.')}</p>
   </section>
 {:else if items}
   <ul class="list stagger">
@@ -62,9 +63,9 @@
           <span class="mono selectable" title={i.original_path}>{i.original_path}</span>
           <span class="faint small">{dateTime(i.quarantined_unix)} · {bytes(i.size)} · SHA-256 <span class="selectable">{i.sha256.slice(0, 16)}…</span></span>
         </div>
-        <button class="btn sm" onclick={() => restore(i)} title="Write the file back to its original location"><Icon name="restore" size={15} /> Restore</button>
+        <button class="btn sm" onclick={() => restore(i)} title={t('Write the file back to its original location')}><Icon name="restore" size={15} /> {t('Restore')}</button>
         <button class="btn sm danger" onclick={() => remove(i)}>
-          <Icon name="trash" size={15} /> {confirmDelete === i.id ? 'Sure?' : 'Delete'}
+          <Icon name="trash" size={15} /> {confirmDelete === i.id ? t('Sure?') : t('Delete')}
         </button>
       </li>
     {/each}

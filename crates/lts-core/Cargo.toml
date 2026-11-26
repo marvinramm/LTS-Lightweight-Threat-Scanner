@@ -26,6 +26,7 @@ flate2 = "1"
 tar = { version = "0.4", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 netstat2 = "0.11"
+sys-locale = "0.3"
 ureq = { version = "2", optional = true, features = ["native-certs"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -37,6 +38,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_System_Threading",
   "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_ToolHelp",
 ] }
 
 [dev-dependencies]

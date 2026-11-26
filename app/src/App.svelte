@@ -3,6 +3,7 @@
   import Icon from './lib/Icon.svelte';
   import { app, go, init, installAppUpdate, type View } from './lib/store.svelte';
   import { ago } from './lib/format';
+  import { t } from './lib/i18n.svelte';
   import logo from './assets/logo.svg';
   import Dashboard from './views/Dashboard.svelte';
   import Scan from './views/Scan.svelte';
@@ -46,11 +47,11 @@
 
     <nav>
       {#each nav as n (n.id)}
-        <button class="nav-item" class:active={app.view === n.id} onclick={() => go(n.id)} title={n.label}>
+        <button class="nav-item" class:active={app.view === n.id} onclick={() => go(n.id)} title={t(n.label)}>
           <Icon name={n.icon} />
-          <span class="label">{n.label}</span>
+          <span class="label">{t(n.label)}</span>
           {#if n.id === 'scan' && app.scan.running}
-            <span class="live" aria-label="Scan running"></span>
+            <span class="live" aria-label={t('Scan running')}></span>
           {:else if n.id === 'quarantine' && app.overview?.quarantine_count}
             <span class="count">{app.overview.quarantine_count}</span>
           {/if}
@@ -60,15 +61,15 @@
 
     <div class="spacer"></div>
 
-    <button class="db-status {dbState}" onclick={() => go('database')} title="Signature database">
+    <button class="db-status {dbState}" onclick={() => go('database')} title={t('Signature database')}>
       <span class="dot"></span>
       <span class="label">
         {#if app.update.running}
-          Updating …
+          {t('Updating …')}
         {:else if dbState === 'danger'}
-          No database
+          {t('No database')}
         {:else}
-          Signatures {ago(app.overview?.db.created_unix ?? 0)}
+          {t('Signatures {ago}', { ago: ago(app.overview?.db.created_unix ?? 0) })}
         {/if}
       </span>
     </button>
@@ -82,10 +83,10 @@
         <Icon name="download" size={18} />
         <span>
           {#if u.installing}
-            Installing LTS {u.available?.version} …
+            {t('Installing LTS {v} …', { v: u.available?.version ?? '' })}
             {#if u.progress?.total}{Math.round((u.progress.downloaded / u.progress.total) * 100)} %{/if}
           {:else}
-            <strong>LTS {u.available?.version}</strong> is available (installed: {u.available?.current_version}).
+            <strong>LTS</strong> {t('{v} is available (installed: {cur}).', { v: u.available?.version ?? '', cur: u.available?.current_version ?? '' })}
           {/if}
         </span>
         <span class="spacer"></span>
@@ -93,7 +94,7 @@
           <span class="spinner"></span>
         {:else}
           <button class="btn sm primary" onclick={installAppUpdate} disabled={app.scan.running || app.update.running}>
-            Install & restart
+            {t('Install & restart')}
           </button>
         {/if}
       </div>

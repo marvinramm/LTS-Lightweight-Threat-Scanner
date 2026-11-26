@@ -21,7 +21,7 @@ use md5::Md5;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -31,6 +31,17 @@ use walkdir::WalkDir;
 const READ_BUF: usize = 256 * 1024;
 const QUEUE_LEN: usize = 2048;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+
+/// ZIP-based formats that the deep scan looks into.
+const ARCHIVE_EXT: &[&str] = &[
+    "zip", "jar", "war", "apk", "xpi", "nupkg", "vsix", "appx", "msix", "whl", "epub", "docx", "docm", "xlsx", "xlsm",
+    "pptx", "pptm", "odt", "ods", "odp",
+];
+/// Archives larger than this are hashed as a whole but not opened.
+const ARCHIVE_MAX_SIZE: u64 = 256 * 1024 * 1024;
+/// Zip-bomb protection.
+const ARCHIVE_MAX_ENTRIES: usize = 10_000;
+const ARCHIVE_MAX_RATIO: u64 = 200;
 
 /// SHA-256 of the official EICAR test file (68 bytes). Allows safely testing
 /// detection – even without a loaded database.
@@ -75,6 +86,8 @@ pub struct ScanOptions {
     pub heuristics: bool,
     /// Path of the persistent hash cache (`None` = no cache).
     pub cache_path: Option<PathBuf>,
+    /// Deep scan: also check files inside ZIP-based archives.
+    pub archives: bool,
 }
 
 impl ScanOptions {
@@ -87,6 +100,7 @@ impl ScanOptions {
             excludes: paths::default_excludes(),
             heuristics: true,
             cache_path: None,
+            archives: false,
         }
     }
 }
@@ -138,6 +152,9 @@ pub struct Detection {
     pub sha256: Option<String>,
     pub size: u64,
     pub reason: Option<String>,
+    /// Path inside the archive `path`, if the hit was found in an archive.
+    #[serde(default)]
+    pub archive_entry: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -148,6 +165,7 @@ pub struct ScanProgress {
     pub files_skipped: u64,
     pub bytes_read: u64,
     pub threats: u64,
+    pub archive_entries: u64,
     pub elapsed_ms: u64,
     pub walking_done: bool,
     pub paused: bool,
@@ -165,6 +183,8 @@ pub struct ScanSummary {
     pub files_from_cache: u64,
     pub files_skipped: u64,
     pub bytes_read: u64,
+    #[serde(default)]
+    pub archive_entries: u64,
     pub detections: Vec<Detection>,
     pub cancelled: bool,
 }
@@ -182,6 +202,7 @@ struct Counters {
     skipped: AtomicU64,
     bytes: AtomicU64,
     threats: AtomicU64,
+    archive_entries: AtomicU64,
 }
 
 struct Job {
@@ -289,6 +310,7 @@ pub fn scan(
         files_from_cache: c.cached.load(Relaxed),
         files_skipped: c.skipped.load(Relaxed),
         bytes_read: c.bytes.load(Relaxed),
+        archive_entries: c.archive_entries.load(Relaxed),
         detections: detections.into_inner().unwrap_or_default(),
         cancelled,
     }
@@ -302,6 +324,7 @@ fn progress(ctx: &Ctx, start: Instant) -> ScanProgress {
         files_skipped: ctx.c.skipped.load(Relaxed),
         bytes_read: ctx.c.bytes.load(Relaxed),
         threats: ctx.c.threats.load(Relaxed),
+        archive_entries: ctx.c.archive_entries.load(Relaxed),
         elapsed_ms: start.elapsed().as_millis() as u64,
         walking_done: ctx.walking_done.load(Relaxed),
         paused: ctx.control.is_paused(),
@@ -407,6 +430,7 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], fresh: &mut Vec<(u64, CacheEntr
                 sha256: None,
                 size: job.size,
                 reason: Some(h.reason.to_owned()),
+                archive_entry: None,
             });
         }
     }
@@ -443,14 +467,7 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], fresh: &mut Vec<(u64, CacheEntr
     };
     ctx.c.scanned.fetch_add(1, Relaxed);
 
-    let hit = if sha == EICAR_SHA256 {
-        Some(("EICAR test file (harmless)", DetectionKind::Test))
-    } else if let Some(n) = ctx.db.lookup_sha256(&sha) {
-        Some((n, DetectionKind::Signature))
-    } else {
-        md5.and_then(|m| ctx.db.lookup_md5(&m)).map(|n| (n, DetectionKind::Signature))
-    };
-    if let Some((name, kind)) = hit {
+    if let Some((name, kind)) = lookup(ctx, &sha, md5.as_ref()) {
         report(ctx, Detection {
             path: job.path.clone(),
             name: name.to_owned(),
@@ -458,7 +475,91 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], fresh: &mut Vec<(u64, CacheEntr
             sha256: Some(to_hex(&sha)),
             size: job.size,
             reason: None,
+            archive_entry: None,
         });
+    }
+
+    if ctx.opts.archives && job.size <= ARCHIVE_MAX_SIZE && is_archive(&job.path) {
+        scan_archive(ctx, job, buf);
+    }
+}
+
+fn lookup<'a>(ctx: &'a Ctx, sha: &[u8; 32], md5: Option<&[u8; 16]>) -> Option<(&'a str, DetectionKind)> {
+    if *sha == EICAR_SHA256 {
+        Some(("EICAR test file (harmless)", DetectionKind::Test))
+    } else if let Some(n) = ctx.db.lookup_sha256(sha) {
+        Some((n, DetectionKind::Signature))
+    } else {
+        md5.and_then(|m| ctx.db.lookup_md5(m)).map(|n| (n, DetectionKind::Signature))
+    }
+}
+
+fn is_archive(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ARCHIVE_EXT.iter().any(|a| a.eq_ignore_ascii_case(e)))
+}
+
+/// Hash every file inside a ZIP-based archive (one level, no nesting).
+fn scan_archive(ctx: &Ctx, job: &Job, buf: &mut [u8]) {
+    let Ok(file) = File::open(&job.path) else { return };
+    let Ok(mut ar) = zip::ZipArchive::new(BufReader::new(file)) else { return };
+    for i in 0..ar.len().min(ARCHIVE_MAX_ENTRIES) {
+        if ctx.control.is_cancelled() {
+            return;
+        }
+        // encrypted entries and unsupported compression methods are skipped
+        let Ok(mut entry) = ar.by_index(i) else { continue };
+        if entry.is_dir() {
+            continue;
+        }
+        let (size, packed) = (entry.size(), entry.compressed_size());
+        if size > ctx.opts.max_file_size || (size > 0 && (packed == 0 || size / packed > ARCHIVE_MAX_RATIO)) {
+            continue;
+        }
+        let name = entry.name().to_owned();
+        let hit = |d_name: String, kind, sha: Option<String>, reason: Option<String>| Detection {
+            path: job.path.clone(),
+            name: d_name,
+            kind,
+            sha256: sha,
+            size,
+            reason,
+            archive_entry: Some(name.clone()),
+        };
+        if ctx.opts.heuristics {
+            if let Some(h) = heuristics::check_name(Path::new(&name)) {
+                report(ctx, hit(h.name.to_owned(), DetectionKind::Heuristic, None, Some(h.reason.to_owned())));
+            }
+        }
+        let mut sha = Sha256::new();
+        let mut md5 = ctx.need_md5.then(Md5::new);
+        let mut ok = true;
+        loop {
+            match entry.read(buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    sha.update(&buf[..n]);
+                    if let Some(m) = md5.as_mut() {
+                        m.update(&buf[..n]);
+                    }
+                    ctx.c.bytes.fetch_add(n as u64, Relaxed);
+                }
+                Err(_) => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        ctx.c.archive_entries.fetch_add(1, Relaxed);
+        let sha: [u8; 32] = sha.finalize().into();
+        let md5: Option<[u8; 16]> = md5.map(|m| m.finalize().into());
+        if let Some((n, kind)) = lookup(ctx, &sha, md5.as_ref()) {
+            report(ctx, hit(n.to_owned(), kind, Some(to_hex(&sha)), None));
+        }
     }
 }
 
@@ -612,6 +713,33 @@ mod tests {
         let s = scan(&opts(d.path()), &SignatureDb::empty(), &c, &|_| {});
         assert!(s.cancelled);
         assert!(s.files_scanned < 50);
+    }
+
+    #[test]
+    fn deep_scan_looks_into_archives() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        let mut z = zip::ZipWriter::new(File::create(d.path().join("bundle.zip")).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("docs/readme.txt", o).unwrap();
+        z.write_all(b"harmless").unwrap();
+        z.start_file("payload/eicar.com", o).unwrap();
+        z.write_all(&eicar()).unwrap();
+        z.start_file("Invoice.pdf.exe", o).unwrap();
+        z.write_all(b"MZ").unwrap();
+        z.finish().unwrap();
+
+        let mut opts = opts(d.path());
+        let plain = scan(&opts, &SignatureDb::empty(), &ScanControl::new(), &|_| {});
+        assert!(plain.detections.is_empty(), "archives are only opened in deep mode");
+
+        opts.archives = true;
+        let deep = scan(&opts, &SignatureDb::empty(), &ScanControl::new(), &|_| {});
+        assert_eq!(deep.archive_entries, 3);
+        let mut found: Vec<_> = deep.detections.iter().map(|d| (d.archive_entry.clone().unwrap(), d.kind)).collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(found, [("Invoice.pdf.exe".into(), DetectionKind::Heuristic), ("payload/eicar.com".into(), DetectionKind::Test)]);
+        assert!(deep.detections.iter().all(|x| x.path.ends_with("bundle.zip")));
     }
 
     #[test]

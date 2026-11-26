@@ -1,11 +1,14 @@
 <script lang="ts">
   import Icon from '../lib/Icon.svelte';
   import ScoreRing from '../components/ScoreRing.svelte';
-  import { app, runAudit } from '../lib/store.svelte';
+  import { app, runAudit, toast } from '../lib/store.svelte';
   import { dateTime, severityLabel } from '../lib/format';
-  import type { Finding } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
+  import { api, type AutostartEntry, type Finding } from '../lib/api';
 
   let filter = $state<'issues' | 'all' | 'pass'>('issues');
+  let autostart = $state<AutostartEntry[] | null>(null);
+  let loadingAutostart = $state(false);
 
   const r = $derived(app.audit.report);
   const counts = $derived({
@@ -18,43 +21,55 @@
       filter === 'all' ? true : filter === 'pass' ? f.status === 'pass' : f.status === 'fail' || f.status === 'warn',
     ),
   );
+  const suspiciousCount = $derived(autostart?.filter((e) => e.suspicious.length).length ?? 0);
 
   const statusIcon: Record<Finding['status'], string> = { pass: 'check', fail: 'x', warn: 'alert', info: 'info' };
+
+  async function loadAutostart() {
+    loadingAutostart = true;
+    try {
+      autostart = await api.autostart();
+    } catch (e) {
+      toast('error', String(e));
+    } finally {
+      loadingAutostart = false;
+    }
+  }
 </script>
 
 <header class="row between head">
   <div>
-    <h1>Vulnerabilities</h1>
-    <p class="muted">Insecure settings, outdated software and exposed attack surface</p>
+    <h1>{t('Vulnerabilities')}</h1>
+    <p class="muted">{t('Insecure settings, outdated software and exposed attack surface')}</p>
   </div>
   <button class="btn primary" onclick={runAudit} disabled={app.audit.running}>
-    {#if app.audit.running}<span class="spinner"></span> Checking …{:else}<Icon name="refresh" /> {r ? 'Check again' : 'Check now'}{/if}
+    {#if app.audit.running}<span class="spinner"></span> {t('Checking …')}{:else}<Icon name="refresh" /> {r ? t('Check again') : t('Check now')}{/if}
   </button>
 </header>
 
 {#if !r}
   <section class="card empty enter">
     <div class="empty-ico" class:busy={app.audit.running}><Icon name="audit" size={34} /></div>
-    <h2>System not checked yet</h2>
-    <p class="muted">The check only reads settings, changes nothing and usually takes less than a second.</p>
-    <button class="btn primary lg" onclick={runAudit} disabled={app.audit.running}><Icon name="play" /> Start check</button>
+    <h2>{t('System not checked yet')}</h2>
+    <p class="muted">{t('The check only reads settings, changes nothing and usually takes less than a second.')}</p>
+    <button class="btn primary lg" onclick={runAudit} disabled={app.audit.running}><Icon name="play" /> {t('Start check')}</button>
   </section>
 {:else}
   <section class="card summary">
     <ScoreRing score={r.score} size={150} />
     <div class="counts">
-      <div class="cnt fail"><strong>{counts.fail}</strong><span>Vulnerabilities</span></div>
-      <div class="cnt warn"><strong>{counts.warn}</strong><span>Recommendations</span></div>
-      <div class="cnt pass"><strong>{counts.pass}</strong><span>Passed</span></div>
+      <div class="cnt fail"><strong>{counts.fail}</strong><span>{t('Vulnerabilities')}</span></div>
+      <div class="cnt warn"><strong>{counts.warn}</strong><span>{t('Recommendations')}</span></div>
+      <div class="cnt pass"><strong>{counts.pass}</strong><span>{t('Passed')}</span></div>
     </div>
-    <p class="faint small meta">Checked {dateTime(r.timestamp_unix)} · {r.duration_ms} ms · {r.platform}</p>
+    <p class="faint small meta">{t('Checked {date} · {ms} ms · {platform}', { date: dateTime(r.timestamp_unix), ms: r.duration_ms, platform: r.platform })}</p>
   </section>
 
   <div class="row between toolbar">
     <div class="seg">
-      <button class:on={filter === 'issues'} onclick={() => (filter = 'issues')}>Needs attention ({counts.fail + counts.warn})</button>
-      <button class:on={filter === 'pass'} onclick={() => (filter = 'pass')}>Passed ({counts.pass})</button>
-      <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>All</button>
+      <button class:on={filter === 'issues'} onclick={() => (filter = 'issues')}>{t('Needs attention ({n})', { n: counts.fail + counts.warn })}</button>
+      <button class:on={filter === 'pass'} onclick={() => (filter = 'pass')}>{t('Passed ({n})', { n: counts.pass })}</button>
+      <button class:on={filter === 'all'} onclick={() => (filter = 'all')}>{t('All')}</button>
     </div>
   </div>
 
@@ -67,22 +82,57 @@
               <span class="st"><Icon name={statusIcon[f.status]} size={16} stroke={2.6} /></span>
               <span class="ttl">{f.title}</span>
               <span class="chip neutral">{f.category}</span>
-              {#if f.status !== 'pass' && f.status !== 'info'}<span class="chip {f.severity}">{severityLabel[f.severity]}</span>{/if}
+              {#if f.status !== 'pass' && f.status !== 'info'}<span class="chip {f.severity}">{severityLabel(f.severity)}</span>{/if}
             </summary>
             <div class="body">
-              <p class="muted selectable">{f.detail}</p>
+              <p class="muted selectable pre">{f.detail}</p>
               {#if f.remediation && f.status !== 'pass'}
-                <p class="fix selectable"><strong>Fix:</strong> {f.remediation}</p>
+                <p class="fix selectable"><strong>{t('Fix:')}</strong> {f.remediation}</p>
               {/if}
             </div>
           </details>
         </li>
       {:else}
-        <li class="card none"><Icon name="check" /> Nothing to do – all good.</li>
+        <li class="card none"><Icon name="check" /> {t('Nothing to do – all good.')}</li>
       {/each}
     </ul>
   {/key}
 {/if}
+
+<section class="card autostart">
+  <div class="row between">
+    <div>
+      <h2>{t('Autostart entries')}</h2>
+      <p class="faint small">
+        {#if autostart}
+          {t('{n} entries · {s} suspicious', { n: autostart.length, s: suspiciousCount })}
+        {:else}
+          {t('Programs that start automatically')}
+        {/if}
+      </p>
+    </div>
+    <button class="btn sm" onclick={loadAutostart} disabled={loadingAutostart}>
+      {#if loadingAutostart}<span class="spinner"></span>{:else}<Icon name="refresh" size={15} />{/if}
+      {autostart ? t('Check again') : t('Show autostart entries')}
+    </button>
+  </div>
+  {#if autostart}
+    <ul class="entries enter">
+      {#each autostart as e, i (i)}
+        <li class:sus={e.suspicious.length}>
+          <div class="row between">
+            <strong>{e.name}</strong>
+            <span class="row tags">
+              {#each e.suspicious as s (s)}<span class="chip danger">{t(s)}</span>{/each}
+            </span>
+          </div>
+          <span class="mono faint selectable cmd" title={e.command}>{e.command}</span>
+          <span class="faint small">{e.location}</span>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</section>
 
 <style>
   .head { margin-bottom: 22px; }
@@ -117,7 +167,15 @@
   .info .st { background: var(--info-soft); color: var(--info); }
   .ttl { flex: 1; font-weight: 600; }
   .body { padding: 0 18px 16px 56px; display: flex; flex-direction: column; gap: 8px; animation: enter 0.25s var(--ease); }
+  .pre { white-space: pre-line; word-break: break-word; }
   .fix { background: var(--bg-2); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; color: var(--text-2); }
   .fix strong { color: var(--accent); }
   .none { display: flex; gap: 10px; align-items: center; color: var(--ok); }
+
+  .autostart { margin-top: 22px; }
+  .entries { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto; }
+  .entries li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--border); }
+  .entries li.sus { border-color: rgba(255, 85, 119, 0.5); }
+  .cmd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tags { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 </style>

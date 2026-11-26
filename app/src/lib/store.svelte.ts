@@ -14,6 +14,7 @@ import {
   type UpdateDone,
   type UpdateEvent,
 } from './api';
+import { setLangPref, t } from './i18n.svelte';
 
 export type View = 'dashboard' | 'scan' | 'audit' | 'quarantine' | 'database' | 'settings';
 
@@ -30,6 +31,7 @@ export const app = $state({
   scan: {
     running: false,
     kind: 'quick' as ScanKind,
+    scheduled: false,
     progress: null as ScanProgress | null,
     detections: [] as Detection[],
     summary: null as ScanSummary | null,
@@ -61,7 +63,7 @@ export function toast(kind: Toast['kind'], text: string, ms = 4500) {
   const id = ++toastId;
   app.toasts.push({ id, kind, text });
   setTimeout(() => {
-    const i = app.toasts.findIndex((t) => t.id === id);
+    const i = app.toasts.findIndex((x) => x.id === id);
     if (i >= 0) app.toasts.splice(i, 1);
   }, ms);
 }
@@ -100,43 +102,52 @@ export async function init() {
     }
   });
   await on<ScanProgress>('scan-progress', (p) => {
+    app.scan.running = true;
     app.scan.progress = p;
+  });
+  await on<ScanKind>('scan-started', (kind) => {
+    // scheduled scan started in the background
+    resetScan(kind);
+    app.scan.running = true;
+    app.scan.scheduled = true;
+    toast('info', t('Scheduled scan started.'));
   });
   await on<ScanSummary>('scan-done', (s) => {
     app.scan.running = false;
     app.scan.summary = s;
     const real = s.detections.filter((d) => d.kind === 'signature').length;
-    if (s.cancelled) toast('info', 'Scan cancelled.');
-    else if (real > 0) toast('error', `${real} threat(s) found!`, 8000);
-    else if (s.detections.length > 0) toast('warn', `Scan finished – ${s.detections.length} warning(s).`);
-    else toast('ok', 'Scan finished – no threats found.');
+    if (s.cancelled) toast('info', t('Scan cancelled.'));
+    else if (real > 0) toast('error', t('{n} threat(s) found!', { n: real }), 8000);
+    else if (s.detections.length > 0) toast('warn', t('Scan finished – {n} warning(s).', { n: s.detections.length }));
+    else toast('ok', t('Scan finished – no threats found.'));
     refreshOverview();
   });
   await on<UpdateEvent>('update-progress', (e) => {
     app.update.running = true;
     app.update.phase =
-      e.phase === 'download' ? `${e.source}: ${(e.bytes / 1048576).toFixed(1)} MB downloaded` : 'Building database …';
+      e.phase === 'download'
+        ? t('{src}: {mb} MB downloaded', { src: e.source, mb: (e.bytes / 1048576).toFixed(1) })
+        : t('Building database …');
   });
   await on<null>('update-started', () => {
     app.update.running = true;
-    app.update.phase = 'Automatic update …';
+    app.update.phase = t('Automatic update …');
   });
   await on<UpdateDone>('update-done', (d) => {
     app.update.running = false;
     app.update.phase = '';
     app.update.last = d;
     app.update.error = null;
-    if (d.errors.length) toast('warn', `Database updated with warnings: ${d.errors[0]}`, 8000);
-    else toast('ok', `Database updated: ${(d.info.sha256_count + d.info.md5_count).toLocaleString()} signatures.`);
+    if (d.errors.length) toast('warn', t('Database updated with warnings: {w}', { w: d.errors[0] }), 9000);
+    else toast('ok', t('Database updated: {n} signatures.', { n: (d.info.sha256_count + d.info.md5_count).toLocaleString() }));
     refreshOverview();
   });
   await on<string>('update-error', (e) => {
     app.update.running = false;
     app.update.phase = '';
     app.update.error = e;
-    toast('error', `Update failed: ${e}`, 8000);
+    toast('error', t('Update failed: {e}', { e }), 8000);
   });
-
   await on<AppUpdate>('app-update-available', (u) => {
     app.appUpdate.available = u;
   });
@@ -150,7 +161,7 @@ export async function init() {
   await on<string>('app-update-error', (e) => {
     app.appUpdate.installing = false;
     app.appUpdate.error = e;
-    toast('error', `App update failed: ${e}`, 8000);
+    toast('error', t('App update failed: {e}', { e }), 8000);
   });
 
   // Pause animations while the window is not visible
@@ -160,46 +171,39 @@ export async function init() {
 
   const [settings] = await Promise.all([api.settings(), refreshOverview()]);
   app.settings = settings;
-  applyMotion();
+  applyPrefs();
   app.audit.report = await api.lastAudit();
   app.appUpdate.available = await api.appUpdate();
-}
 
-export async function checkAppUpdate() {
-  app.appUpdate.checking = true;
-  app.appUpdate.error = null;
-  try {
-    app.appUpdate.available = await api.checkAppUpdate();
-    app.appUpdate.checked = true;
-    if (!app.appUpdate.available) toast('ok', 'LTS is up to date.');
-  } catch (e) {
-    app.appUpdate.error = String(e);
-  } finally {
-    app.appUpdate.checking = false;
+  // The window may have been (re)opened from the tray while a scan is running
+  const current = await api.currentScan();
+  if (current) {
+    app.scan.running = true;
+    app.scan.kind = current.kind;
+    app.scan.scheduled = current.scheduled;
+    app.scan.progress = current.progress;
+    app.scan.detections = current.detections;
+    app.view = 'scan';
   }
 }
 
-export async function installAppUpdate() {
-  try {
-    app.appUpdate.installing = true;
-    await api.installAppUpdate();
-  } catch (e) {
-    app.appUpdate.installing = false;
-    toast('error', String(e), 8000);
-  }
-}
-
-export function applyMotion() {
+export function applyPrefs() {
   document.documentElement.dataset.motion = app.settings?.animations === false ? 'off' : 'on';
+  setLangPref(app.settings?.language);
+}
+
+function resetScan(kind: ScanKind) {
+  app.scan.kind = kind;
+  app.scan.scheduled = false;
+  app.scan.detections = [];
+  app.scan.summary = null;
+  app.scan.progress = null;
+  app.scan.handled = {};
 }
 
 export async function startScan(kind: ScanKind, paths?: string[]) {
   try {
-    app.scan.kind = kind;
-    app.scan.detections = [];
-    app.scan.summary = null;
-    app.scan.progress = null;
-    app.scan.handled = {};
+    resetScan(kind);
     await api.startScan(kind, paths, app.settings?.profile);
     app.scan.running = true;
     app.view = 'scan';
@@ -228,19 +232,46 @@ export async function updateDb(importPath?: string) {
     app.update.error = null;
     await api.updateDb(importPath);
     app.update.running = true;
-    app.update.phase = importPath ? 'Importing …' : 'Connecting …';
+    app.update.phase = importPath ? t('Importing …') : t('Connecting …');
   } catch (e) {
     toast('error', String(e));
   }
 }
 
-export async function saveSettings(s: Settings) {
+export async function saveSettings(s: Settings, quiet = false) {
   try {
+    const languageChanged = s.language !== app.settings?.language;
     await api.saveSettings(s);
     app.settings = s;
-    applyMotion();
-    toast('ok', 'Settings saved.');
+    applyPrefs();
+    if (!quiet) toast('ok', t('Settings saved.'));
+    // audit texts come from the backend in the chosen language
+    if (languageChanged && app.audit.report) runAudit();
   } catch (e) {
     toast('error', String(e));
+  }
+}
+
+export async function checkAppUpdate() {
+  app.appUpdate.checking = true;
+  app.appUpdate.error = null;
+  try {
+    app.appUpdate.available = await api.checkAppUpdate();
+    app.appUpdate.checked = true;
+    if (!app.appUpdate.available) toast('ok', t('LTS is up to date.'));
+  } catch (e) {
+    app.appUpdate.error = String(e);
+  } finally {
+    app.appUpdate.checking = false;
+  }
+}
+
+export async function installAppUpdate() {
+  try {
+    app.appUpdate.installing = true;
+    await api.installAppUpdate();
+  } catch (e) {
+    app.appUpdate.installing = false;
+    toast('error', String(e), 8000);
   }
 }

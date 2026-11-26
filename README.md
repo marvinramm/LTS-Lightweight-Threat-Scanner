@@ -22,9 +22,13 @@
 |---|---|
 | 🔍 **Malware scan** | Matches files by SHA-256/MD5 against up-to-date threat-intelligence databases (MalwareBazaar, ClamAV, custom lists) |
 | 🛡️ **Vulnerability audit** | Checks 15+ Windows hardening settings, vulnerable software (CVE rules), open ports and the hosts file |
-| 🎭 **Heuristics** | Detects masquerading tricks such as `Invoice.pdf.exe` or reversed file extensions (RTLO) |
+| 🔬 **Deep scan** | Looks inside archives (ZIP, JAR, APK, Office), checks running programs and everything that starts automatically |
+| 🎭 **Heuristics** | Detects masquerading tricks such as `Invoice.pdf.exe` or reversed file extensions (RTLO) – also inside archives |
+| 🧬 **Persistence check** | Flags autostart entries that use typical malware tricks (encoded PowerShell, `mshta`, programs started from Temp, tampered Winlogon) |
 | 📦 **Quarantine** | Detections are stored defused and can be restored at any time |
 | 🪶 **Lightweight** | A few MB of RAM, background CPU and disk priority, hash cache for repeat scans |
+| 🕒 **Background mode** | Starts with Windows minimized to the tray, scheduled scans, notifications – the UI is unloaded while in the tray |
+| 🌍 **English & German** | Follows the system language (switchable in the settings) |
 | 🔄 **Self-updating** | The app installs new signed releases automatically; the CLI updates itself with `lts self-update` |
 | 🖥️ **Servers & NAS** | Static Linux CLI for Unraid and other x86_64 servers – see [docs/UNRAID.md](docs/UNRAID.md) |
 
@@ -78,7 +82,7 @@ All checks are read-only – nothing is changed, and no PowerShell is spawned.
 
 | Source | Integration |
 |---|---|
-| [MalwareBazaar](https://bazaar.abuse.ch) (abuse.ch) | automatic: full export weekly, new samples (48 h) on every update. Requires a free **Auth-Key** from [auth.abuse.ch](https://auth.abuse.ch), entered under *Settings*. |
+| [MalwareBazaar](https://bazaar.abuse.ch) (abuse.ch) | automatic: full dump weekly (TXT, or the CSV dump with malware family names – abuse.ch retired the TXT dump with HTTP 410), new samples (48 h) on every update. The 48-hour exports are accumulated locally, so the database keeps growing even without a full dump. Requires a free **Auth-Key** from [auth.abuse.ch](https://auth.abuse.ch), entered under *Settings*. |
 | [ClamAV](https://www.clamav.net) | import `main.cvd`/`daily.cvd`/`.hdb`/`.hsb`, or use a private mirror (e.g. [`cvdupdate`](https://github.com/Cisco-Talos/cvdupdate)). The official ClamAV servers don't allow third-party clients. |
 | Custom lists | any SHA-256/MD5 hash lists (`.txt`, `.sha256`, `.md5`, `.zip`) |
 
@@ -122,8 +126,10 @@ Preview the UI in a browser without the backend: `VITE_MOCK=1 npm run dev`
 ## Command line
 
 ```text
-lts scan [PATHS] [--full] [--profile eco|balanced|turbo] [--quarantine] [--json]
+lts scan [PATHS] [--full] [--deep | --archives --processes --autostart]
+         [--profile eco|balanced|turbo] [--quarantine] [--json]
 lts audit [--json]
+lts autostart [--json]
 lts update [--full]
 lts db info | import <FILES> | rebuild
 lts quarantine list | restore <ID> | delete <ID>
@@ -164,9 +170,10 @@ Tauri uses the operating system's WebView instead of bundling Chromium (Electron
 - [x] Static Linux CLI (Unraid)
 - [ ] YARA rules (via `yara-x`) for pattern-based instead of hash-only detection
 - [ ] ClamAV pattern signatures (`.ndb`/`.ldb`)
-- [ ] Scheduled scans & tray icon
+- [x] Scheduled scans, tray icon, start with Windows
+- [x] Deep scan: archives, running programs, autostart entries
+- [x] English & German UI
 - [ ] Matching installed software against NVD / CISA KEV
-- [ ] German UI translation (i18n)
 - [ ] Linux and macOS app (the engine already runs there)
 - [ ] Android (app/APK checks, permission audit)
 - [ ] iOS (configuration audit – iOS doesn't allow file scanning)

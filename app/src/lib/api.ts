@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 
 export type Profile = 'eco' | 'balanced' | 'turbo';
 export type ScanKind = 'quick' | 'full' | 'custom';
+export type LangPref = 'auto' | 'en' | 'de';
 export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical';
 export type FindingStatus = 'pass' | 'fail' | 'warn' | 'info';
 
@@ -22,6 +23,7 @@ export interface ScanProgress {
   files_skipped: number;
   bytes_read: number;
   threats: number;
+  archive_entries: number;
   elapsed_ms: number;
   walking_done: boolean;
   paused: boolean;
@@ -35,6 +37,7 @@ export interface Detection {
   sha256: string | null;
   size: number;
   reason: string | null;
+  archive_entry: string | null;
 }
 
 export interface ScanSummary {
@@ -47,6 +50,7 @@ export interface ScanSummary {
   files_from_cache: number;
   files_skipped: number;
   bytes_read: number;
+  archive_entries: number;
   detections: Detection[];
   cancelled: boolean;
 }
@@ -100,6 +104,29 @@ export interface Settings {
   auto_update: boolean;
   animations: boolean;
   auto_install_updates: boolean;
+  language: LangPref;
+  scan_archives: boolean;
+  scan_processes: boolean;
+  scan_autostart: boolean;
+  start_with_system: boolean;
+  close_to_tray: boolean;
+  notifications: boolean;
+  schedule: { interval: 'off' | 'daily' | 'weekly'; kind: 'quick' | 'full'; hour: number };
+}
+
+export interface AutostartEntry {
+  location: string;
+  name: string;
+  command: string;
+  files: string[];
+  suspicious: string[];
+}
+
+export interface CurrentScan {
+  kind: ScanKind;
+  scheduled: boolean;
+  progress: ScanProgress | null;
+  detections: Detection[];
 }
 
 export interface AppUpdate {
@@ -173,4 +200,6 @@ export const api = {
   checkAppUpdate: () => backend.invoke<AppUpdate | null>('check_app_update'),
   installAppUpdate: () => backend.invoke<void>('install_app_update'),
   appUpdate: () => backend.invoke<AppUpdate | null>('get_app_update'),
+  currentScan: () => backend.invoke<CurrentScan | null>('get_current_scan'),
+  autostart: () => backend.invoke<AutostartEntry[]>('list_autostart'),
 };

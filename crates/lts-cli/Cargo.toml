@@ -1,0 +1,18 @@
+[package]
+name = "lts-cli"
+description = "Kommandozeile für LTS – Lightweight Threat Scanner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "lts"
+path = "src/main.rs"
+
+[dependencies]
+lts-core.workspace = true
+serde_json.workspace = true
+clap = { version = "4", features = ["derive"] }
+ctrlc = "3"

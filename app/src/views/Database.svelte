@@ -36,6 +36,17 @@
   </div>
 </header>
 
+{#if app.settings && !app.settings.abuse_ch_auth_key}
+  <section class="card keywarn enter">
+    <Icon name="key" />
+    <div>
+      <strong>{t('MalwareBazaar needs a free Auth-Key')}</strong>
+      <p class="muted small">{t('Since October 2026 abuse.ch only allows downloads with a personal key. Sign in at auth.abuse.ch (e.g. with GitHub), copy the key and paste it in the settings.')}</p>
+    </div>
+    <button class="btn sm primary" onclick={() => go('settings')}>{t('Add key')}</button>
+  </section>
+{/if}
+
 {#if app.update.running}
   <section class="card progress enter">
     <div class="bar indeterminate"><i></i></div>
@@ -102,6 +113,9 @@
 <style>
   .head { margin-bottom: 22px; }
   .progress { margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .keywarn { margin-bottom: 16px; display: flex; gap: 14px; align-items: center; color: var(--warn); border-color: rgba(251, 191, 36, 0.4); }
+  .keywarn div { flex: 1; }
+  .keywarn strong { color: var(--text); }
   .error { margin-bottom: 16px; display: flex; gap: 12px; color: var(--danger); border-color: rgba(255, 85, 119, 0.4); }
   .error strong { color: var(--text); }
   .stat { display: flex; flex-direction: column; gap: 4px; }

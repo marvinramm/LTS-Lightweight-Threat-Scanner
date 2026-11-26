@@ -82,7 +82,7 @@ All checks are read-only – nothing is changed, and no PowerShell is spawned.
 
 | Source | Integration |
 |---|---|
-| [MalwareBazaar](https://bazaar.abuse.ch) (abuse.ch) | automatic: full dump weekly (TXT, or the CSV dump with malware family names – abuse.ch retired the TXT dump with HTTP 410), new samples (48 h) on every update. The 48-hour exports are accumulated locally, so the database keeps growing even without a full dump. Requires a free **Auth-Key** from [auth.abuse.ch](https://auth.abuse.ch), entered under *Settings*. |
+| [MalwareBazaar](https://bazaar.abuse.ch) (abuse.ch) | automatic: full SHA-256 dump weekly, the last 48 hours (with malware family names) on every update, accumulated locally. **Requires a free Auth-Key** from [auth.abuse.ch](https://auth.abuse.ch) – since October 2026 abuse.ch serves exports only with a key (the old keyless URLs return HTTP 410). Enter it under *Settings* or `lts config set abuse-ch-auth-key <KEY>`. Note the abuse.ch terms of use. |
 | [ClamAV](https://www.clamav.net) | import `main.cvd`/`daily.cvd`/`.hdb`/`.hsb`, or use a private mirror (e.g. [`cvdupdate`](https://github.com/Cisco-Talos/cvdupdate)). The official ClamAV servers don't allow third-party clients. |
 | Custom lists | any SHA-256/MD5 hash lists (`.txt`, `.sha256`, `.md5`, `.zip`) |
 

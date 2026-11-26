@@ -69,7 +69,8 @@ pub fn import_reader<R: Read>(name: &str, reader: R, b: &mut DbBuilder) -> io::R
 }
 
 fn default_family(lower_name: &str) -> &'static str {
-    if lower_name.contains("bazaar") || lower_name.contains("full_sha256") || lower_name.contains("recent") {
+    // names used by the abuse.ch exports (old and v2 API)
+    if ["bazaar", "full_sha256", "sha256_full", "sha256_recent", "recent"].iter().any(|n| lower_name.contains(n)) {
         "Malware (MalwareBazaar)"
     } else {
         "Malware (hash list)"
@@ -318,6 +319,12 @@ mod tests {
         let (_d, db) = build(b);
         assert_eq!(db.lookup_sha256(&parse_hex(SHA_A).unwrap()), Some("AgentTesla (MalwareBazaar)"));
         assert_eq!(db.lookup_sha256(&[0xcd; 32]), Some("Malware (MalwareBazaar)"));
+    }
+
+    #[test]
+    fn v2_full_dump_is_labelled_malwarebazaar() {
+        assert_eq!(default_family("sha256_full.txt"), "Malware (MalwareBazaar)");
+        assert_eq!(default_family("my_list.txt"), "Malware (hash list)");
     }
 
     #[test]

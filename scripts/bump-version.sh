@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Set the version everywhere it is defined, e.g. `scripts/bump-version.sh 0.2.0`.
-# Then: commit, `git tag v0.2.0`, `git push --follow-tags`.
+# Then commit and push to main – the release workflow publishes v0.2.0 automatically.
 set -euo pipefail
 v="${1:?usage: scripts/bump-version.sh X.Y.Z}"
 [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "invalid version: $v" >&2; exit 1; }
@@ -17,4 +17,4 @@ node -e '
   lock.version = lock.packages[""].version = process.argv[1];
   fs.writeFileSync("app/package-lock.json", JSON.stringify(lock, null, 2) + "\n");' "$v"
 cargo update --workspace --quiet
-echo "Version set to $v. Next: git commit -am \"Release v$v\" && git tag v$v && git push --follow-tags"
+echo "Version set to $v. Next: git commit -am \"Release v$v\" && git push"

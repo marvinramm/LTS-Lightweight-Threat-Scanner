@@ -2,6 +2,7 @@
 //!
 //! Supported:
 //! - plain hash lists (`.txt`, `.sha256`, `.md5`, `.lst`), e.g. MalwareBazaar exports
+//! - MalwareBazaar CSV dumps (`.csv`) – including the malware family name
 //! - ClamAV hash signatures (`.hdb`/`.hdu` = MD5, `.hsb`/`.hsu` = SHA-256)
 //! - complete ClamAV databases (`.cvd`/`.cld`)
 //! - ZIP archives containing any of the above
@@ -10,7 +11,7 @@ use crate::db::DbBuilder;
 use crate::util::parse_hex;
 use serde::Serialize;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Seek};
 use std::path::Path;
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -32,7 +33,7 @@ impl ImportStats {
 /// Supported file extensions.
 pub fn is_supported(path: &Path) -> bool {
     matches!(ext_of(&path.to_string_lossy()).as_str(),
-        "txt" | "sha256" | "md5" | "lst" | "hdb" | "hdu" | "hsb" | "hsu" | "cvd" | "cld" | "zip")
+        "txt" | "sha256" | "md5" | "lst" | "csv" | "hdb" | "hdu" | "hsb" | "hsu" | "cvd" | "cld" | "zip")
 }
 
 fn ext_of(name: &str) -> String {
@@ -43,7 +44,12 @@ fn ext_of(name: &str) -> String {
 pub fn import_file(path: &Path, b: &mut DbBuilder) -> io::Result<ImportStats> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let file = File::open(path)?;
-    let mut stats = import_reader(&name, BufReader::with_capacity(1 << 16, file), b)?;
+    // Archives on disk are read with random access instead of being buffered in RAM
+    let mut stats = if ext_of(&name.to_ascii_lowercase()) == "zip" {
+        import_zip_archive(BufReader::with_capacity(1 << 16, file), b)?
+    } else {
+        import_reader(&name, BufReader::with_capacity(1 << 16, file), b)?
+    };
     stats.source = name;
     Ok(stats)
 }
@@ -56,6 +62,7 @@ pub fn import_reader<R: Read>(name: &str, reader: R, b: &mut DbBuilder) -> io::R
         "hdb" | "hdu" => import_clamav_hashes(BufReader::new(reader), b, HashKind::Md5),
         "hsb" | "hsu" => import_clamav_hashes(BufReader::new(reader), b, HashKind::Sha256),
         "cvd" | "cld" => import_cvd(reader, b),
+        "csv" => import_bazaar_csv(BufReader::new(reader), b),
         "zip" => import_zip(reader, b),
         _ => import_hash_list(BufReader::new(reader), b, family),
     }
@@ -111,6 +118,61 @@ pub fn import_hash_list<R: BufRead>(mut r: R, b: &mut DbBuilder, family: &str) -
             },
             _ => st.skipped_lines += 1,
         }
+    }
+    Ok(st)
+}
+
+/// Split one CSV line (double quotes, `""` escapes) into fields.
+fn csv_fields(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                cur.push('"');
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => out.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    out.push(cur);
+    out.into_iter().map(|f| f.trim().to_owned()).collect()
+}
+
+/// MalwareBazaar CSV dump:
+/// `first_seen_utc, sha256_hash, md5_hash, sha1_hash, reporter, file_name,
+///  file_type_guess, mime_type, signature, …` – the `signature` column holds the
+/// malware family (e.g. "AgentTesla"), which becomes the detection name.
+pub fn import_bazaar_csv<R: BufRead>(mut r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
+    let generic = b.intern("Malware (MalwareBazaar)");
+    let mut st = ImportStats::default();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if r.read_line(&mut line)? == 0 {
+            break;
+        }
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let f = csv_fields(t);
+        let Some(hash) = f.iter().find_map(|x| (x.len() == 64).then(|| parse_hex::<32>(x)).flatten()) else {
+            st.skipped_lines += 1;
+            continue;
+        };
+        let id = match f.get(8).map(String::as_str) {
+            Some(sig) if !sig.is_empty() && !sig.eq_ignore_ascii_case("n/a") && sig.len() <= 80 => {
+                b.intern(&format!("{sig} (MalwareBazaar)"))
+            }
+            _ => generic,
+        };
+        b.add_sha256(hash, id);
+        st.sha256 += 1;
     }
     Ok(st)
 }
@@ -191,10 +253,14 @@ fn import_tar<R: Read>(r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
 }
 
 fn import_zip<R: Read>(mut r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
-    // ZIP needs random access; exports are small enough to buffer.
+    // ZIP needs random access; nested archives (rare) are buffered.
     let mut data = Vec::new();
     r.read_to_end(&mut data)?;
-    let mut ar = zip::ZipArchive::new(io::Cursor::new(data)).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    import_zip_archive(io::Cursor::new(data), b)
+}
+
+fn import_zip_archive<R: Read + Seek>(r: R, b: &mut DbBuilder) -> io::Result<ImportStats> {
+    let mut ar = zip::ZipArchive::new(r).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let mut total = ImportStats::default();
     for i in 0..ar.len() {
         let f = ar.by_index(i).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -236,6 +302,27 @@ mod tests {
         assert_eq!((st.sha256, st.md5, st.skipped_lines), (1, 1, 1));
         let (_d, db) = build(b);
         assert_eq!(db.lookup_sha256(&parse_hex(SHA_A).unwrap()), Some("Malware (MalwareBazaar)"));
+    }
+
+    #[test]
+    fn bazaar_csv_with_family_names() {
+        let csv = format!(
+            "################\n# \"first_seen_utc\",\"sha256_hash\",\"md5_hash\"\n\
+             \"2026-11-01 10:00:00\", \"{SHA_A}\", \"{MD5_A}\", \"x\", \"rep\", \"a, b.exe\", \"exe\", \"application/x-dosexec\", \"AgentTesla\", \"n/a\"\n\
+             \"2026-11-01 10:00:00\", \"{}\", \"{MD5_A}\", \"x\", \"rep\", \"c.exe\", \"exe\", \"x\", \"n/a\", \"n/a\"\n",
+            "cd".repeat(32)
+        );
+        let mut b = DbBuilder::new();
+        let st = import_reader("full.csv", csv.as_bytes(), &mut b).unwrap();
+        assert_eq!((st.sha256, st.md5), (2, 0));
+        let (_d, db) = build(b);
+        assert_eq!(db.lookup_sha256(&parse_hex(SHA_A).unwrap()), Some("AgentTesla (MalwareBazaar)"));
+        assert_eq!(db.lookup_sha256(&[0xcd; 32]), Some("Malware (MalwareBazaar)"));
+    }
+
+    #[test]
+    fn csv_quoting() {
+        assert_eq!(csv_fields(r#""a,b", "c""d" ,e"#), ["a,b", "c\"d", "e"]);
     }
 
     #[test]

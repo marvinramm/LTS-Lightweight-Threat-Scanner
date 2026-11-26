@@ -103,3 +103,39 @@ mod tests {
         assert_eq!(fnv1a64(b"a"), 0xaf63dc4c8601ec8c);
     }
 }
+
+/// Should a request to `url` bypass the HTTP proxy? Evaluates `NO_PROXY`/`no_proxy`
+/// (comma-separated hosts, domain suffixes like `.lan`, `*`). Local addresses
+/// are always reached directly.
+pub fn bypass_proxy(url: &str) -> bool {
+    let host = url
+        .split("://")
+        .nth(1)
+        .unwrap_or(url)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .rsplit('@')
+        .next()
+        .unwrap_or("");
+    let host = if host.starts_with('[') { host.split(']').next().unwrap_or("").trim_start_matches('[') } else { host.split(':').next().unwrap_or("") };
+    let host = host.to_ascii_lowercase();
+    if host == "localhost" || host.starts_with("127.") || host == "::1" {
+        return true;
+    }
+    let list = std::env::var("NO_PROXY").or_else(|_| std::env::var("no_proxy")).unwrap_or_default();
+    list.split(',').map(|e| e.trim().to_ascii_lowercase()).filter(|e| !e.is_empty()).any(|e| {
+        e == "*" || host == e.trim_start_matches('.') || host.ends_with(&format!(".{}", e.trim_start_matches('.')))
+    })
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    #[test]
+    fn local_hosts_bypass_the_proxy() {
+        assert!(super::bypass_proxy("http://127.0.0.1:8080/x"));
+        assert!(super::bypass_proxy("https://localhost/"));
+        assert!(super::bypass_proxy("http://[::1]:80/"));
+        assert!(!super::bypass_proxy("https://ntfy.sh/topic") || std::env::var("NO_PROXY").is_ok_and(|v| v.contains('*')));
+    }
+}

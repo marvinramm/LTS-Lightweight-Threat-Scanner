@@ -42,6 +42,10 @@ pub struct Settings {
     pub notifications: bool,
     /// Desktop app: scheduled background scan.
     pub schedule: Schedule,
+    /// Pattern matching with YARA rules (YARA Forge, own rules, ClamAV patterns).
+    pub yara: bool,
+    /// Maximum number of ClamAV pattern signatures translated to YARA (0 = none).
+    pub clamav_pattern_limit: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -96,6 +100,8 @@ impl Default for Settings {
             close_to_tray: true,
             notifications: true,
             schedule: Schedule::default(),
+            yara: true,
+            clamav_pattern_limit: 10_000,
         }
     }
 }

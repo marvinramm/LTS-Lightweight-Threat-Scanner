@@ -5,7 +5,6 @@ use std::path::PathBuf;
 /// Application data directory (can be overridden with `LTS_DATA_DIR`).
 /// - Windows: `%LOCALAPPDATA%\LTS`
 /// - Linux: `~/.local/share/LTS`
-/// - macOS: `~/Library/Application Support/LTS`
 pub fn data_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("LTS_DATA_DIR") {
         return PathBuf::from(p);
@@ -46,14 +45,6 @@ pub fn quick_scan_paths() -> Vec<PathBuf> {
         v.push(PathBuf::from("/var/tmp"));
         v.push(PathBuf::from("/dev/shm"));
     }
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(h) = dirs::home_dir() {
-            v.push(h.join("Library/LaunchAgents"));
-        }
-        v.push(PathBuf::from("/Library/LaunchAgents"));
-        v.push(PathBuf::from("/Library/LaunchDaemons"));
-    }
     v.retain(|p| p.exists());
     v.sort();
     v.dedup();
@@ -92,9 +83,15 @@ pub fn full_scan_roots() -> Vec<PathBuf> {
 pub fn default_excludes() -> Vec<PathBuf> {
     let mut v = vec![data_dir().join("quarantine")];
     #[cfg(target_os = "linux")]
-    v.extend(["/proc", "/sys", "/dev", "/run", "/snap"].map(PathBuf::from));
-    #[cfg(target_os = "macos")]
-    v.extend(["/System/Volumes/VM", "/private/var/vm", "/dev", "/Volumes"].map(PathBuf::from));
+    v.extend(
+        [
+            "/proc", "/sys", "/dev", "/run", "/snap",
+            // container layers duplicate image contents many times over
+            "/var/lib/docker/overlay2", "/var/lib/docker/btrfs", "/var/lib/docker/zfs",
+            "/var/lib/containers/storage/overlay", "/var/lib/containerd",
+        ]
+        .map(PathBuf::from),
+    );
     #[cfg(windows)]
     {
         for r in full_scan_roots() {

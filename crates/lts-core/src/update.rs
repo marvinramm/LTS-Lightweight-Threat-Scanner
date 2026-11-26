@@ -12,6 +12,8 @@
 //!   of the URL (`mb-api.abuse.ch/v2/files/exports/<key>/…`); the old keyless URLs answer
 //!   HTTP 410. The 48-hour exports are accumulated locally, so the database keeps growing
 //!   even if the full dump is temporarily unavailable.
+//! - **YARA Forge** (weekly): curated, low-false-positive YARA rules ("core" package).
+//! - **CISA KEV** (daily): known exploited vulnerabilities, matched against installed software.
 //! - **ClamAV** (optional): `main.cvd`/`daily.cvd` from a *private* mirror
 //!   (e.g. `cvdupdate serve`). The official ClamAV servers do not allow
 //!   third-party clients, so there is no default download.
@@ -28,6 +30,11 @@ use std::time::Duration;
 const USER_AGENT: &str = concat!("LTS-Lightweight-Threat-Scanner/", env!("CARGO_PKG_VERSION"));
 /// abuse.ch export API (v2) – the Auth-Key is inserted as a path segment.
 const BAZAAR_EXPORTS: &str = "https://mb-api.abuse.ch/v2/files/exports";
+const YARA_FORGE: &str = "https://github.com/YARAHQ/yara-forge/releases/latest/download/yara-forge-rules-core.zip";
+const CISA_KEV: &str = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
+const YARA_FILE: &str = "yara-forge-core.zip";
+const KEV_FILE: &str = "kev.json";
+const DAY_SECS: u64 = 24 * 3600;
 /// File names in the feed folder.
 const FULL_FILE: &str = "bazaar_full_sha256.zip";
 const RECENT_FILE: &str = "bazaar_recent.csv";
@@ -46,6 +53,10 @@ pub struct UpdateConfig {
     pub clamav_mirror: Option<String>,
     /// Force downloading the full MalwareBazaar export.
     pub force_full: bool,
+    /// Download YARA rules (YARA Forge).
+    pub yara: bool,
+    /// Maximum number of ClamAV pattern signatures translated to YARA.
+    pub clamav_pattern_limit: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,6 +69,8 @@ pub enum UpdateEvent {
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateReport {
     pub info: DbInfo,
+    /// Usable YARA rules after the update (0 = none / disabled).
+    pub yara_rules: usize,
     pub sources: Vec<ImportStats>,
     pub errors: Vec<String>,
 }
@@ -79,7 +92,8 @@ pub fn update(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> io::Result<
     let errors = download_feeds(cfg, on_event);
     on_event(UpdateEvent::Build);
     let (info, sources) = rebuild(&cfg.data_dir)?;
-    Ok(UpdateReport { info, sources, errors })
+    let yara_rules = if cfg.yara { record_yara_status(&cfg.data_dir, cfg.clamav_pattern_limit).rules } else { 0 };
+    Ok(UpdateReport { info, yara_rules, sources, errors })
 }
 
 /// Download only. Returns an error message per failed source (non-fatal).
@@ -107,8 +121,28 @@ pub fn download_feeds(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> Vec
         Some(key) => bazaar(&agent, key, cfg.force_full, &feeds, on_event, &mut errors),
     }
 
+    let older_than = |file: &str, secs: u64| {
+        fs::metadata(feeds.join(file)).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|a| a.as_secs() > secs)
+    };
+    if cfg.yara && (cfg.force_full || older_than(YARA_FILE, FULL_REFRESH_SECS)) {
+        if let Err(e) = download(&agent, YARA_FORGE, None, &feeds.join(YARA_FILE), "YARA Forge", on_event) {
+            errors.push(format!("YARA Forge rules: {e}"));
+        }
+    }
+    if older_than(KEV_FILE, DAY_SECS) {
+        if let Err(e) = download(&agent, CISA_KEV, None, &feeds.join(KEV_FILE), "CISA KEV", on_event) {
+            errors.push(format!("CISA KEV list: {e}"));
+        }
+    }
+
     if let Some(mirror) = cfg.clamav_mirror.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
         let base = mirror.trim_end_matches('/');
+        // a private mirror usually lives in the LAN – honour NO_PROXY
+        let agent = if crate::util::bypass_proxy(base) {
+            ureq::AgentBuilder::new().user_agent(USER_AGENT).timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).build()
+        } else {
+            agent.clone()
+        };
         for name in ["main.cvd", "daily.cvd"] {
             if let Err(e) = download(&agent, &format!("{base}/{name}"), None, &feeds.join(name), &format!("ClamAV {name}"), on_event) {
                 errors.push(format!("ClamAV {name}: {e}"));
@@ -238,7 +272,13 @@ pub fn rebuild(data_dir: &Path) -> io::Result<(DbInfo, Vec<ImportStats>)> {
 pub fn rebuild_to(data_dir: &Path, out: &Path) -> io::Result<(DbInfo, Vec<ImportStats>)> {
     let feeds = feeds_dir(data_dir);
     fs::create_dir_all(&feeds)?;
-    let mut files: Vec<PathBuf> = fs::read_dir(&feeds)?.flatten().map(|e| e.path()).filter(|p| p.is_file() && import::is_supported(p)).collect();
+    // YARA archives are rule files, not hash lists
+    let is_yara = |p: &Path| p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("yara"));
+    let mut files: Vec<PathBuf> = fs::read_dir(&feeds)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && import::is_supported(p) && !is_yara(p))
+        .collect();
     files.sort();
     let mut b = DbBuilder::new();
     let mut stats = Vec::new();
@@ -250,6 +290,30 @@ pub fn rebuild_to(data_dir: &Path, out: &Path) -> io::Result<(DbInfo, Vec<Import
     }
     let info = b.write(out, now_unix()).map_err(|e| io::Error::other(e.to_string()))?;
     Ok((info, stats))
+}
+
+/// Result of compiling the YARA rules, stored in `yara.json` for status displays.
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+pub struct YaraStatus {
+    pub rules: usize,
+    pub skipped: usize,
+    pub compiled_unix: u64,
+}
+
+pub fn yara_status(data_dir: &Path) -> YaraStatus {
+    fs::read(data_dir.join("yara.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Compile the rules once to count them (and drop them again).
+pub fn record_yara_status(data_dir: &Path, clamav_limit: usize) -> YaraStatus {
+    let st = match crate::yara::YaraRules::load(data_dir, clamav_limit) {
+        Some(y) => YaraStatus { rules: y.rule_count, skipped: y.skipped, compiled_unix: now_unix() },
+        None => YaraStatus { compiled_unix: now_unix(), ..Default::default() },
+    };
+    if let Ok(json) = serde_json::to_vec(&st) {
+        let _ = crate::util::write_atomic(&data_dir.join("yara.json"), &json);
+    }
+    st
 }
 
 /// Copy a custom signature file into the feed folder.
@@ -299,7 +363,11 @@ mod tests {
     #[test]
     fn missing_key_is_reported_without_network() {
         let d = tempfile::tempdir().unwrap();
-        let cfg = UpdateConfig { data_dir: d.path().into(), abuse_ch_auth_key: None, clamav_mirror: None, force_full: false };
+        let cfg = UpdateConfig { data_dir: d.path().into(), abuse_ch_auth_key: None, clamav_mirror: None, force_full: false, yara: false, clamav_pattern_limit: 0 };
+        // a fresh KEV list → no network access in this test
+        fs::create_dir_all(feeds_dir(d.path())).unwrap();
+        fs::write(feeds_dir(d.path()).join(KEV_FILE), b"{}").unwrap();
+        // no key → MalwareBazaar is skipped without any request (KEV may fail offline)
         let errors = download_feeds(&cfg, &|_| {});
         assert_eq!(errors.len(), 1);
         assert!(errors[0].contains("Auth-Key"));

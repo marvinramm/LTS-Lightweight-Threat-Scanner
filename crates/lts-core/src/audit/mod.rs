@@ -10,6 +10,7 @@ use serde::Serialize;
 
 #[cfg(target_os = "linux")]
 mod linux;
+pub mod kev;
 pub mod software;
 #[cfg(windows)]
 mod windows;
@@ -73,12 +74,14 @@ fn cat_net(l: Lang) -> &'static str {
 }
 
 /// Run the full audit for the current operating system.
-pub fn run(l: Lang) -> AuditReport {
+/// `data_dir` provides downloaded data such as the CISA KEV list.
+#[cfg_attr(not(windows), allow(unused_variables))] // KEV matching needs the Windows software list
+pub fn run(l: Lang, data_dir: &std::path::Path) -> AuditReport {
     let t = std::time::Instant::now();
     let mut findings = Vec::new();
 
     #[cfg(windows)]
-    windows::checks(l, &mut findings);
+    windows::checks(l, data_dir, &mut findings);
     #[cfg(target_os = "linux")]
     linux::checks(l, &mut findings);
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -325,10 +328,10 @@ mod tests {
     #[test]
     fn audit_runs_in_both_languages() {
         for l in [Lang::En, Lang::De] {
-            let r = run(l);
+            let r = run(l, std::path::Path::new("/nonexistent"));
             assert!(!r.findings.is_empty());
             assert!(r.score <= 100);
         }
-        assert!(run(Lang::De).findings.iter().any(|f| f.title.contains("Netzwerk") || f.category == "Netzwerk"));
+        assert!(run(Lang::De, std::path::Path::new("/nonexistent")).findings.iter().any(|f| f.title.contains("Netzwerk") || f.category == "Netzwerk"));
     }
 }

@@ -15,6 +15,8 @@
 use crate::cache::{self, CacheEntry, HashCache};
 use crate::db::SignatureDb;
 use crate::util::{hex32, now_unix, to_hex};
+use crate::yara::YaraRules;
+use std::sync::Arc;
 use crate::{heuristics, paths, priority};
 use crossbeam_channel::{bounded, Receiver, Sender};
 use md5::Md5;
@@ -42,6 +44,8 @@ const ARCHIVE_MAX_SIZE: u64 = 256 * 1024 * 1024;
 /// Zip-bomb protection.
 const ARCHIVE_MAX_ENTRIES: usize = 10_000;
 const ARCHIVE_MAX_RATIO: u64 = 200;
+/// Files larger than this are not checked with YARA (they are still hashed).
+const YARA_MAX_SIZE: u64 = 32 * 1024 * 1024;
 
 /// SHA-256 of the official EICAR test file (68 bytes). Allows safely testing
 /// detection – even without a loaded database.
@@ -88,6 +92,10 @@ pub struct ScanOptions {
     pub cache_path: Option<PathBuf>,
     /// Deep scan: also check files inside ZIP-based archives.
     pub archives: bool,
+    /// Compiled YARA rules (`None` = pattern matching off).
+    pub yara: Option<Arc<YaraRules>>,
+    /// Don't descend into other file systems (network shares, container mounts, …).
+    pub one_file_system: bool,
 }
 
 impl ScanOptions {
@@ -101,6 +109,8 @@ impl ScanOptions {
             heuristics: true,
             cache_path: None,
             archives: false,
+            yara: None,
+            one_file_system: false,
         }
     }
 }
@@ -142,6 +152,8 @@ pub enum DetectionKind {
     Heuristic,
     /// Harmless test file (EICAR).
     Test,
+    /// Matched a YARA rule / ClamAV pattern.
+    Rule,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -166,6 +178,7 @@ pub struct ScanProgress {
     pub bytes_read: u64,
     pub threats: u64,
     pub archive_entries: u64,
+    pub yara_files: u64,
     pub elapsed_ms: u64,
     pub walking_done: bool,
     pub paused: bool,
@@ -185,6 +198,10 @@ pub struct ScanSummary {
     pub bytes_read: u64,
     #[serde(default)]
     pub archive_entries: u64,
+    #[serde(default)]
+    pub yara_files: u64,
+    #[serde(default)]
+    pub yara_rules: usize,
     pub detections: Vec<Detection>,
     pub cancelled: bool,
 }
@@ -203,6 +220,7 @@ struct Counters {
     bytes: AtomicU64,
     threats: AtomicU64,
     archive_entries: AtomicU64,
+    yara_files: AtomicU64,
 }
 
 struct Job {
@@ -311,6 +329,8 @@ pub fn scan(
         files_skipped: c.skipped.load(Relaxed),
         bytes_read: c.bytes.load(Relaxed),
         archive_entries: c.archive_entries.load(Relaxed),
+        yara_files: c.yara_files.load(Relaxed),
+        yara_rules: opts.yara.as_ref().map_or(0, |y| y.rule_count),
         detections: detections.into_inner().unwrap_or_default(),
         cancelled,
     }
@@ -325,6 +345,7 @@ fn progress(ctx: &Ctx, start: Instant) -> ScanProgress {
         bytes_read: ctx.c.bytes.load(Relaxed),
         threats: ctx.c.threats.load(Relaxed),
         archive_entries: ctx.c.archive_entries.load(Relaxed),
+        yara_files: ctx.c.yara_files.load(Relaxed),
         elapsed_ms: start.elapsed().as_millis() as u64,
         walking_done: ctx.walking_done.load(Relaxed),
         paused: ctx.control.is_paused(),
@@ -356,6 +377,7 @@ fn walk(ctx: &Ctx, tx: Sender<Job>) {
     for root in &ctx.opts.roots {
         let it = WalkDir::new(root)
             .follow_links(false)
+            .same_file_system(ctx.opts.one_file_system)
             .into_iter()
             .filter_entry(|e| !(e.file_type().is_dir() && is_excluded(e.path(), &ctx.excludes)));
         for entry in it {
@@ -395,6 +417,8 @@ fn worker(ctx: &Ctx, rx: Receiver<Job>) -> Vec<(u64, CacheEntry)> {
         priority::enter_background_mode();
     }
     let mut buf = vec![0u8; READ_BUF];
+    // whole-file buffer for YARA candidates, reused across files (capacity shrinks back after big files)
+    let mut content = Vec::new();
     let mut fresh = Vec::new();
     let mut n = 0u64;
     for job in rx.iter() {
@@ -409,7 +433,10 @@ fn worker(ctx: &Ctx, rx: Receiver<Job>) -> Vec<(u64, CacheEntry)> {
                 g.push_str(&job.path.to_string_lossy());
             }
         }
-        process(ctx, &job, &mut buf, &mut fresh);
+        process(ctx, &job, &mut buf, &mut content, &mut fresh);
+        if content.capacity() > 4 * READ_BUF {
+            content = Vec::new();
+        }
     }
     fresh
 }
@@ -420,7 +447,7 @@ fn wait_while_paused(control: &ScanControl) {
     }
 }
 
-fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], fresh: &mut Vec<(u64, CacheEntry)>) {
+fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], content: &mut Vec<u8>, fresh: &mut Vec<(u64, CacheEntry)>) {
     if ctx.opts.heuristics {
         if let Some(h) = heuristics::check_name(&job.path) {
             report(ctx, Detection {
@@ -441,22 +468,33 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], fresh: &mut Vec<(u64, CacheEntr
 
     let cacheable = job.size >= cache::MIN_CACHED_SIZE;
     let key = cache::key_for(&job.path);
+    let yara = ctx.opts.yara.as_deref().filter(|_| job.size <= YARA_MAX_SIZE);
+    let yara_stamp = yara.map_or(0, |y| y.stamp);
+    // a cached hash is only enough if the file was already checked with the current YARA rules
     let cached = if cacheable {
-        ctx.cache.get(key, job.size, job.mtime).filter(|e| !ctx.need_md5 || e.md5.is_some()).copied()
+        ctx.cache
+            .get(key, job.size, job.mtime)
+            .filter(|e| !ctx.need_md5 || e.md5.is_some())
+            .filter(|e| yara.is_none() || e.yara == yara_stamp)
+            .copied()
     } else {
         None
     };
 
+    let mut rule_hits = Vec::new();
     let (sha, md5) = match cached {
         Some(e) => {
             ctx.c.cached.fetch_add(1, Relaxed);
             (e.sha256, e.md5)
         }
-        None => match hash_file(&job.path, buf, ctx.need_md5, ctx) {
-            Ok((sha, md5)) => {
+        None => match hash_file(&job.path, buf, content, ctx.need_md5, yara, ctx) {
+            Ok((sha, md5, hits)) => {
                 if cacheable {
-                    fresh.push((key, CacheEntry { size: job.size, mtime: job.mtime, sha256: sha, md5 }));
+                    // remember "clean for this rule set" only if no rule matched
+                    let y = if hits.is_empty() { yara_stamp } else { 0 };
+                    fresh.push((key, CacheEntry { size: job.size, mtime: job.mtime, sha256: sha, md5, yara: y }));
                 }
+                rule_hits = hits;
                 (sha, md5)
             }
             Err(_) => {
@@ -472,6 +510,18 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], fresh: &mut Vec<(u64, CacheEntr
             path: job.path.clone(),
             name: name.to_owned(),
             kind,
+            sha256: Some(to_hex(&sha)),
+            size: job.size,
+            reason: None,
+            archive_entry: None,
+        });
+    }
+
+    for rule in rule_hits {
+        report(ctx, Detection {
+            path: job.path.clone(),
+            name: rule,
+            kind: DetectionKind::Rule,
             sha256: Some(to_hex(&sha)),
             size: job.size,
             reason: None,
@@ -563,11 +613,25 @@ fn scan_archive(ctx: &Ctx, job: &Job, buf: &mut [u8]) {
     }
 }
 
-fn hash_file(path: &Path, buf: &mut [u8], need_md5: bool, ctx: &Ctx) -> io::Result<([u8; 32], Option<[u8; 16]>)> {
+/// SHA-256, optional MD5 and the names of matching YARA rules.
+type HashResult = ([u8; 32], Option<[u8; 16]>, Vec<String>);
+
+/// Hash a file in one pass. YARA candidates are read completely into `content`
+/// (once – the same bytes are hashed and matched); everything else is streamed.
+fn hash_file(
+    path: &Path,
+    buf: &mut [u8],
+    content: &mut Vec<u8>,
+    need_md5: bool,
+    yara: Option<&YaraRules>,
+    ctx: &Ctx,
+) -> io::Result<HashResult> {
     let mut f = File::open(path)?;
     let mut sha = Sha256::new();
     let mut md5 = need_md5.then(Md5::new);
     let mut chunks = 0u32;
+    let mut first = true;
+    let mut collect = false;
     loop {
         let n = match f.read(buf) {
             Ok(0) => break,
@@ -575,6 +639,14 @@ fn hash_file(path: &Path, buf: &mut [u8], need_md5: bool, ctx: &Ctx) -> io::Resu
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         };
+        if first {
+            first = false;
+            collect = yara.is_some() && crate::yara::is_candidate(path, &buf[..n]);
+            content.clear();
+        }
+        if collect {
+            content.extend_from_slice(&buf[..n]);
+        }
         sha.update(&buf[..n]);
         if let Some(m) = md5.as_mut() {
             m.update(&buf[..n]);
@@ -588,8 +660,19 @@ fn hash_file(path: &Path, buf: &mut [u8], need_md5: bool, ctx: &Ctx) -> io::Resu
                 return Err(io::ErrorKind::Interrupted.into());
             }
         }
+        if collect && content.len() as u64 > YARA_MAX_SIZE {
+            collect = false; // grew while reading – just hash the rest
+            content.clear();
+        }
     }
-    Ok((sha.finalize().into(), md5.map(|m| m.finalize().into())))
+    let hits = match yara {
+        Some(y) if collect => {
+            ctx.c.yara_files.fetch_add(1, Relaxed);
+            y.scan(content)
+        }
+        _ => Vec::new(),
+    };
+    Ok((sha.finalize().into(), md5.map(|m| m.finalize().into()), hits))
 }
 
 fn report(ctx: &Ctx, d: Detection) {
@@ -740,6 +823,38 @@ mod tests {
         found.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(found, [("Invoice.pdf.exe".into(), DetectionKind::Heuristic), ("payload/eicar.com".into(), DetectionKind::Test)]);
         assert!(deep.detections.iter().all(|x| x.path.ends_with("bundle.zip")));
+    }
+
+    #[test]
+    fn yara_rules_detect_and_clean_results_are_cached() {
+        use crate::yara::RuleSource;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+        let mut evil = b"MZ".to_vec();
+        evil.extend(std::iter::repeat_n(0u8, 200_000));
+        evil.extend(b"stealer-config-v2");
+        fs::write(root.join("dropper.bin"), &evil).unwrap();
+        let mut clean = b"MZ".to_vec();
+        clean.extend(std::iter::repeat_n(1u8, 200_000));
+        fs::write(root.join("tool.exe"), &clean).unwrap();
+        fs::write(root.join("notes.txt"), b"stealer-config-v2 but not a candidate").unwrap();
+
+        let rules = r#"rule Stealer_Config { strings: $a = "stealer-config-v2" condition: uint16(0) == 0x5A4D and $a }"#;
+        let y = YaraRules::compile(&[RuleSource { origin: "t".into(), text: rules.into(), names: Default::default() }]).unwrap();
+        let mut o = opts(&root);
+        o.cache_path = Some(d.path().join("hash.cache"));
+        o.yara = Some(Arc::new(y));
+
+        let s1 = scan(&o, &SignatureDb::empty(), &ScanControl::new(), &|_| {});
+        let hits: Vec<_> = s1.detections.iter().map(|x| (x.name.as_str(), x.kind)).collect();
+        assert_eq!(hits, [("Stealer_Config", DetectionKind::Rule)]);
+        assert_eq!(s1.yara_files, 2, "the .txt file is not a YARA candidate");
+
+        // second run: the clean exe comes from the cache, the hit is checked again
+        let s2 = scan(&o, &SignatureDb::empty(), &ScanControl::new(), &|_| {});
+        assert_eq!(s2.files_from_cache, 1);
+        assert_eq!(s2.detections.len(), 1);
     }
 
     #[test]

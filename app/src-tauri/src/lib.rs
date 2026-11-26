@@ -15,7 +15,8 @@ use lts_core::config::Settings;
 use lts_core::quarantine::{Quarantine, QuarantineItem};
 use lts_core::scanner::{self, Detection, ScanControl, ScanEvent, ScanOptions, ScanProfile, ScanProgress, ScanSummary};
 use lts_core::update::{self, UpdateConfig, UpdateEvent};
-use lts_core::{paths, tr, DbInfo, Lang, SignatureDb};
+use lts_core::yara::YaraRules;
+use lts_core::{history, paths, tr, DbInfo, Lang, SignatureDb};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +24,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tauri_plugin_autostart::ManagerExt as _;
 
-const HISTORY_LEN: usize = 25;
 /// Command-line flag used by the autostart entry.
 pub const MINIMIZED_FLAG: &str = "--minimized";
 
@@ -53,9 +53,6 @@ impl AppState {
     }
     fn quarantine(&self) -> Quarantine {
         Quarantine::new(self.data_dir.join("quarantine"))
-    }
-    fn history_path(&self) -> PathBuf {
-        self.data_dir.join("history.json")
     }
     fn is_scanning(&self) -> bool {
         self.scan.lock().map(|g| g.is_some()).unwrap_or(false)
@@ -90,6 +87,7 @@ struct Overview {
     version: &'static str,
     platform: String,
     db: DbInfo,
+    yara: update::YaraStatus,
     last_scan: Option<ScanSummary>,
     audit_score: Option<u8>,
     audit_issues: Option<usize>,
@@ -105,7 +103,8 @@ fn get_overview(state: State<'_, AppState>) -> Overview {
         version: lts_core::VERSION,
         platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         db: state.db.read().map(|d| d.info().clone()).unwrap_or_default(),
-        last_scan: load_history(&state.history_path()).into_iter().next(),
+        yara: update::yara_status(&state.data_dir),
+        last_scan: history::load(&state.data_dir).into_iter().next(),
         audit_score: audit.as_ref().map(|a| a.score),
         audit_issues: audit.as_ref().map(|a| {
             a.findings.iter().filter(|f| matches!(f.status, audit::Status::Fail | audit::Status::Warn)).count()
@@ -172,6 +171,8 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
     opts.max_file_size = settings.max_file_size_mb.saturating_mul(1024 * 1024);
     opts.excludes.extend(settings.excludes.iter().cloned());
     opts.cache_path = Some(state.data_dir.join("hash.cache"));
+    let (yara_on, clamav_limit) = (settings.yara, settings.clamav_pattern_limit);
+    let data_dir = state.data_dir.clone();
 
     let control = Arc::new(ScanControl::new());
     *slot = Some(RunningScan { control: control.clone(), kind, scheduled, progress: None, detections: Vec::new() });
@@ -183,6 +184,11 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
     std::thread::Builder::new()
         .name("lts-scan".into())
         .spawn(move || {
+            // YARA rules are compiled per scan and dropped afterwards: no memory use while idle
+            let mut opts = opts;
+            if yara_on {
+                opts.yara = YaraRules::load(&data_dir, clamav_limit).map(Arc::new);
+            }
             let emitter = app.clone();
             let summary = scanner::scan(&opts, &db, &control, &move |ev| {
                 let state = emitter.state::<AppState>();
@@ -207,7 +213,7 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
             });
             drop(db);
             let state = app.state::<AppState>();
-            save_history(&state.history_path(), &summary);
+            history::save(&state.data_dir, &summary);
             if let Ok(mut g) = state.scan.lock() {
                 *g = None;
             }
@@ -237,30 +243,18 @@ fn control_scan(state: State<'_, AppState>, action: String) -> CmdResult<()> {
 
 #[tauri::command]
 fn get_history(state: State<'_, AppState>) -> Vec<ScanSummary> {
-    load_history(&state.history_path())
-}
-
-fn load_history(p: &Path) -> Vec<ScanSummary> {
-    std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
-}
-
-fn save_history(p: &Path, s: &ScanSummary) {
-    let mut h = load_history(p);
-    let mut s = s.clone();
-    s.detections.truncate(500);
-    h.insert(0, s);
-    h.truncate(HISTORY_LEN);
-    if let Ok(json) = serde_json::to_vec(&h) {
-        let _ = lts_core::util::write_atomic(p, &json);
-    }
+    history::load(&state.data_dir)
 }
 
 // ───────────────────────────── Audit ─────────────────────────────
 
 #[tauri::command]
 async fn run_audit(app: AppHandle) -> CmdResult<AuditReport> {
-    let l = app.state::<AppState>().lang();
-    let report = tauri::async_runtime::spawn_blocking(move || audit::run(l)).await.map_err(err)?;
+    let (l, data_dir) = {
+        let st = app.state::<AppState>();
+        (st.lang(), st.data_dir.clone())
+    };
+    let report = tauri::async_runtime::spawn_blocking(move || audit::run(l, &data_dir)).await.map_err(err)?;
     let state = app.state::<AppState>();
     if let Ok(mut g) = state.last_audit.lock() {
         *g = Some(report.clone());
@@ -299,6 +293,7 @@ async fn list_autostart() -> CmdResult<Vec<AutostartView>> {
 #[derive(Serialize, Clone)]
 struct UpdateDone {
     info: DbInfo,
+    yara_rules: usize,
     errors: Vec<String>,
     sources: Vec<lts_core::import::ImportStats>,
 }
@@ -318,6 +313,8 @@ fn update_db(app: AppHandle, state: State<'_, AppState>, import: Option<PathBuf>
         abuse_ch_auth_key: s.abuse_ch_auth_key,
         clamav_mirror: s.clamav_mirror,
         force_full: false,
+        yara: s.yara,
+        clamav_pattern_limit: s.clamav_pattern_limit,
     };
     std::thread::Builder::new()
         .name("lts-update".into())
@@ -364,7 +361,8 @@ fn run_update(app: &AppHandle, cfg: &UpdateConfig, import: Option<&Path>) -> Res
         let l = state.lang();
         errors.push(tr!(l, "The new database will be used after the next restart.", "Die neue Datenbank wird nach dem nächsten Neustart verwendet.").into());
     }
-    Ok(UpdateDone { info, errors, sources })
+    let yara_rules = if cfg.yara { update::record_yara_status(&cfg.data_dir, cfg.clamav_pattern_limit).rules } else { 0 };
+    Ok(UpdateDone { info, yara_rules, errors, sources })
 }
 
 // ───────────────────────────── Quarantine ─────────────────────────────
@@ -476,6 +474,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        // (the launcher argument is required by the API but only used on macOS, which LTS does not target)
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![MINIMIZED_FLAG])))
         .manage(AppState {
             data_dir,

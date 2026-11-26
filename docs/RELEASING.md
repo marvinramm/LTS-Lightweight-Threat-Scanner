@@ -25,11 +25,11 @@ Without these secrets the release workflow still works, but builds **without** u
 ```bash
 scripts/bump-version.sh 0.2.0
 git commit -am "Release v0.2.0"
-git tag v0.2.0
-git push --follow-tags
+git push
 ```
 
-The [release workflow](../.github/workflows/release.yml) then builds and publishes:
+On every push to `main`, the [release workflow](../.github/workflows/release.yml) checks whether a release for the
+version in `tauri.conf.json` exists. If not, it creates the tag `v0.2.0` and builds and publishes:
 
 | Asset | Purpose |
 |---|---|

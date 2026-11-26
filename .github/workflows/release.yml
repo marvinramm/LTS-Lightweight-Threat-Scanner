@@ -1,21 +1,55 @@
 name: Release
 
-# Pushing a tag like `v0.1.0` publishes a release with:
+# A release is published automatically whenever the app version on `main` has no
+# release yet (bump it with scripts/bump-version.sh). The workflow creates the tag itself.
+#
+# Assets:
 #   - Windows installers (.msi / -setup.exe) + latest.json for the in-app updater
 #   - lts-windows-x86_64.exe  (CLI)
 #   - lts-linux-x86_64        (CLI, statically linked – runs on Unraid & any x86_64 Linux)
 #   - a .sha256 checksum next to each CLI binary (used by `lts self-update`)
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  check:
+    name: New version?
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$(node -p "require('./app/src-tauri/tauri.conf.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $tag already exists – nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Publishing $tag."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
     name: Windows app & CLI
+    needs: check
+    if: needs.check.outputs.release == 'true'
     runs-on: windows-latest
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -27,15 +61,6 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - run: npm ci
         working-directory: app
-
-      - name: Check that the tag matches the app version
-        shell: bash
-        run: |
-          v=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
-          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match app version $v – run scripts/bump-version.sh first"
-            exit 1
-          fi
 
       - name: Signed or unsigned build?
         id: sign
@@ -58,8 +83,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
-          tagName: ${{ github.ref_name }}
-          releaseName: 'LTS ${{ github.ref_name }}'
+          tagName: ${{ env.TAG }}
+          releaseName: 'LTS ${{ env.TAG }}'
+          releaseCommitish: ${{ github.sha }}
           releaseBody: |
             **Windows:** download `LTS_*_x64-setup.exe` (recommended) or `LTS_*_x64_en-US.msi`.
             Installed apps update themselves automatically.
@@ -79,12 +105,14 @@ jobs:
         run: |
           cp target/release/lts.exe lts-windows-x86_64.exe
           sha256sum lts-windows-x86_64.exe | cut -d' ' -f1 > lts-windows-x86_64.exe.sha256
-          gh release upload "$GITHUB_REF_NAME" lts-windows-x86_64.exe lts-windows-x86_64.exe.sha256 --clobber
+          gh release upload "$TAG" lts-windows-x86_64.exe lts-windows-x86_64.exe.sha256 --clobber
 
   linux-cli:
     name: Linux CLI (static)
-    needs: windows
+    needs: [check, windows]
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -102,4 +130,4 @@ jobs:
           ./lts-linux-x86_64 --version
           file lts-linux-x86_64 | grep -q "static" || { echo "::error::binary is not static"; exit 1; }
           sha256sum lts-linux-x86_64 | cut -d' ' -f1 > lts-linux-x86_64.sha256
-          gh release upload "$GITHUB_REF_NAME" lts-linux-x86_64 lts-linux-x86_64.sha256 --clobber
+          gh release upload "$TAG" lts-linux-x86_64 lts-linux-x86_64.sha256 --clobber

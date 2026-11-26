@@ -1,0 +1,44 @@
+name: Release
+
+# Erzeugt bei einem Tag wie `v0.1.0` einen Release-Entwurf mit Windows-Installer und CLI.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+
+      - name: Installer bauen (MSI + NSIS) und Release-Entwurf anlegen
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tagName: ${{ github.ref_name }}
+          releaseName: 'LTS ${{ github.ref_name }}'
+          releaseBody: 'Windows-Installer (.msi / -setup.exe) und Kommandozeile (lts.exe).'
+          releaseDraft: true
+
+      - name: CLI bauen
+        run: cargo build --release -p lts-cli
+      - name: CLI anhängen
+        if: startsWith(github.ref, 'refs/tags/')
+        run: gh release upload ${{ github.ref_name }} target/release/lts.exe --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

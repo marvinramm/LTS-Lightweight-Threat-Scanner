@@ -1,0 +1,47 @@
+<script lang="ts" module>
+  // Schlanke Inline-Icons (keine Icon-Bibliothek nötig)
+  const paths: Record<string, string> = {
+    dashboard: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
+    scan: 'M12 2a10 10 0 1 0 10 10M12 6a6 6 0 1 0 6 6m-6-2a2 2 0 1 0 2 2l7-7',
+    audit: 'M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5zm-1 14-4-4 1.4-1.4 2.6 2.6 5.6-5.6L18 9z',
+    quarantine: 'M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
+    database: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zm8 3v6c0 1.7-3.6 3-8 3s-8-1.3-8-3V6m16 6v6c0 1.7-3.6 3-8 3s-8-1.3-8-3v-6',
+    settings: 'M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm7.4-2.5.1-1-.1-1 2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.6a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.5 11l-.1 1 .1 1-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.6a7 7 0 0 0 1.7-1l2.5 1 2-3.5z',
+    play: 'M7 4v16l13-8z',
+    pause: 'M7 4h4v16H7zm6 0h4v16h-4z',
+    stop: 'M6 6h12v12H6z',
+    folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+    check: 'm5 12 5 5L20 7',
+    alert: 'M12 3 2 21h20zm0 6v5m0 3v.01',
+    x: 'M6 6l12 12M18 6 6 18',
+    refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+    download: 'M12 3v12m0 0-5-5m5 5 5-5M4 21h16',
+    upload: 'M12 21V9m0 0-5 5m5-5 5 5M4 3h16',
+    restore: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5',
+    trash: 'M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13',
+    bolt: 'M13 2 4 14h7l-1 8 9-12h-7z',
+    leaf: 'M5 21c0-9 5-15 15-16-1 10-7 15-15 16zm0 0 8-8',
+    gauge: 'M12 14l4-4M4 18a9 9 0 1 1 16 0',
+    info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-11v6m0-9v.01',
+    plus: 'M12 5v14M5 12h14',
+    key: 'M15 7a4 4 0 1 1-3.5 6L4 20.5V17h3v-3h3l1.5-1.5A4 4 0 0 1 15 7z',
+  };
+</script>
+
+<script lang="ts">
+  let { name, size = 20, stroke = 2 }: { name: string; size?: number; stroke?: number } = $props();
+</script>
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width={stroke}
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  <path d={paths[name] ?? ''} />
+</svg>

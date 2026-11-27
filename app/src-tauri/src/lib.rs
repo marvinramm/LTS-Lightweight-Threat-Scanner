@@ -157,11 +157,12 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
     if slot.is_some() {
         return Err(tr!(l, "A scan is already running.", "Es läuft bereits ein Scan.").into());
     }
+    // Android: the installed apps are listed in the scan thread below – plugin calls
+    // must never block the main thread (the Kotlin side answers on it → deadlock).
     #[cfg(target_os = "android")]
-    let (mut roots, owners) = match kind {
-        // Android: the APKs of the installed apps (+ Downloads for the full scan)
-        ScanKind::Custom => (custom, Default::default()),
-        _ => android::scan_targets(app, kind == ScanKind::Full),
+    let mut roots = match kind {
+        ScanKind::Custom => custom,
+        _ => Vec::new(),
     };
     #[cfg(not(target_os = "android"))]
     let mut roots = match kind {
@@ -169,7 +170,7 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
         ScanKind::Full => paths::full_scan_roots(),
         ScanKind::Custom => custom,
     };
-    if roots.is_empty() {
+    if roots.is_empty() && (kind == ScanKind::Custom || cfg!(not(target_os = "android"))) {
         return Err(tr!(l, "No paths selected for scanning.", "Keine Pfade zum Scannen ausgewählt.").into());
     }
     if kind != ScanKind::Custom && cfg!(not(target_os = "android")) {
@@ -201,6 +202,15 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
                 opts.yara = YaraRules::load(&data_dir, clamav_limit).map(Arc::new);
             }
             let emitter = app.clone();
+            #[cfg(target_os = "android")]
+            let owners = if kind == ScanKind::Custom {
+                std::collections::HashMap::new()
+            } else {
+                // APKs of the installed apps (+ Downloads for the full scan)
+                let (targets, owners) = android::scan_targets(&app, kind == ScanKind::Full);
+                opts.roots = targets;
+                owners
+            };
             // Android: attribute APK hits to their app (label + package for "uninstall")
             #[cfg(target_os = "android")]
             let tag = move |d: &mut Detection| {
@@ -445,7 +455,8 @@ fn delete_quarantine(state: State<'_, AppState>, id: String) -> CmdResult<()> {
 }
 
 /// Android: which optional permissions are granted (`null` on desktop).
-#[tauri::command]
+// (async: runs off the main thread – a blocking plugin call there would deadlock on Android)
+#[tauri::command(async)]
 fn android_permissions(app: AppHandle) -> CmdResult<Option<serde_json::Value>> {
     #[cfg(target_os = "android")]
     {
@@ -461,7 +472,8 @@ fn android_permissions(app: AppHandle) -> CmdResult<Option<serde_json::Value>> {
 }
 
 /// Android: ask for `notifications`, `allFiles` or `battery`.
-#[tauri::command]
+// (async: runs off the main thread – a blocking plugin call there would deadlock on Android)
+#[tauri::command(async)]
 fn request_permission(app: AppHandle, name: String) -> CmdResult<()> {
     #[cfg(target_os = "android")]
     {
@@ -476,7 +488,8 @@ fn request_permission(app: AppHandle, name: String) -> CmdResult<()> {
 }
 
 /// Android: open the system dialog to uninstall a detected app.
-#[tauri::command]
+// (async: runs off the main thread – a blocking plugin call there would deadlock on Android)
+#[tauri::command(async)]
 fn uninstall_app(app: AppHandle, package: String) -> CmdResult<()> {
     #[cfg(target_os = "android")]
     {
@@ -518,7 +531,11 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
     }
     settings.save(&state.data_dir).map_err(err)?;
     #[cfg(target_os = "android")]
-    android::apply_auto_scan(&app, &settings, &state.data_dir);
+    {
+        // plugin call → background thread (see launch_scan)
+        let (app, settings, dir) = (app.clone(), settings.clone(), state.data_dir.clone());
+        std::thread::spawn(move || android::apply_auto_scan(&app, &settings, &dir));
+    }
     *state.settings.lock().map_err(err)? = settings;
     window::refresh_tray(&app);
     Ok(())
@@ -599,8 +616,12 @@ pub fn run() {
             app.manage(create_state(data_dir));
             #[cfg(target_os = "android")]
             {
-                let st = app.state::<AppState>();
-                android::apply_auto_scan(app.handle(), &st.settings(), &st.data_dir);
+                // setup runs on the main thread: the plugin call must happen elsewhere
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let st = handle.state::<AppState>();
+                    android::apply_auto_scan(&handle, &st.settings(), &st.data_dir);
+                });
             }
 
             #[cfg(desktop)]

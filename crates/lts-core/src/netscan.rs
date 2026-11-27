@@ -755,7 +755,14 @@ mod tests {
         let port = l.local_addr().unwrap().port();
         assert_eq!(probe(Ipv4Addr::LOCALHOST, port), Some(true));
         drop(l);
-        assert_eq!(probe(Ipv4Addr::LOCALHOST, port), Some(false));
+        // Windows retries a refused connect for ~2 s, so the short timeout may expire first
+        // (devices are then still found through the ARP table)
+        let closed = probe(Ipv4Addr::LOCALHOST, port);
+        if cfg!(windows) {
+            assert_ne!(closed, Some(true));
+        } else {
+            assert_eq!(closed, Some(false));
+        }
     }
 
     #[cfg(target_os = "linux")]

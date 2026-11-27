@@ -40,6 +40,32 @@ Denies the apps command without any pre-configured scope.
 <tr>
 <td>
 
+`android-guard:allow-configureAutoScan`
+
+</td>
+<td>
+
+Enables the configureAutoScan command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-configureAutoScan`
+
+</td>
+<td>
+
+Denies the configureAutoScan command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-guard:allow-device`
 
 </td>
@@ -59,6 +85,58 @@ Enables the device command without any pre-configured scope.
 <td>
 
 Denies the device command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:allow-permissions`
+
+</td>
+<td>
+
+Enables the permissions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-permissions`
+
+</td>
+<td>
+
+Denies the permissions command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:allow-requestPermission`
+
+</td>
+<td>
+
+Enables the requestPermission command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-requestPermission`
+
+</td>
+<td>
+
+Denies the requestPermission command without any pre-configured scope.
 
 </td>
 </tr>

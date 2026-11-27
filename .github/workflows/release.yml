@@ -4,7 +4,7 @@ name: Release
 # release yet (bump it with scripts/bump-version.sh). The workflow creates the tag itself.
 #
 # Assets:
-#   - Windows installers (.msi / -setup.exe) + latest.json for the in-app updater
+#   - Windows installer (-setup.exe) + latest.json for the in-app updater
 #   - lts-windows-x86_64.exe  (CLI)
 #   - Linux desktop app (.AppImage / .deb)
 #   - lts-linux-x86_64        (CLI, statically linked – runs on Unraid & any x86_64 Linux)
@@ -91,7 +91,7 @@ jobs:
           releaseName: 'LTS ${{ env.TAG }}'
           releaseCommitish: ${{ github.sha }}
           releaseBody: |
-            **Windows:** download `LTS_*_x64-setup.exe` (recommended) or `LTS_*_x64_en-US.msi`.
+            **Windows:** `LTS_*_x64-setup.exe` · **Linux:** `.AppImage` or `.deb` · **Android:** `LTS_*_android-arm64.apk`
             Installed apps update themselves automatically.
 
             **Command line / Unraid:** `lts-windows-x86_64.exe`, `lts-linux-x86_64` – see [docs/UNRAID.md](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/blob/main/docs/UNRAID.md).

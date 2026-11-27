@@ -1,5 +1,6 @@
 package de.rammeng.lts.androidguard
 
+import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.admin.DevicePolicyManager
@@ -10,7 +11,12 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -23,6 +29,18 @@ import java.io.File
 @InvokeArg
 class UninstallArgs {
     var `package`: String? = null
+}
+
+@InvokeArg
+class PermissionArgs {
+    var name: String? = null
+}
+
+@InvokeArg
+class AutoScanArgs {
+    var enabled: Boolean = false
+    var hours: Long = 168
+    var dataDir: String? = null
 }
 
 /** Sensitive runtime permissions that malware typically abuses. */
@@ -77,6 +95,67 @@ class GuardPlugin(private val activity: Activity) : Plugin(activity) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         activity.startActivity(intent)
         invoke.resolve(JSObject())
+    }
+
+    /** Which optional permissions are granted? */
+    @Command
+    fun permissions(invoke: Invoke) {
+        val o = JSObject()
+        o.put("notifications", if (Build.VERSION.SDK_INT >= 33) {
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(activity).areNotificationsEnabled()
+        })
+        o.put("allFiles", if (Build.VERSION.SDK_INT >= 30) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        })
+        val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        o.put("battery", power.isIgnoringBatteryOptimizations(activity.packageName))
+        invoke.resolve(o)
+    }
+
+    /** Ask for a permission (dialog or the matching settings page). */
+    @Command
+    fun requestPermission(invoke: Invoke) {
+        val name = invoke.parseArgs(PermissionArgs::class.java).name
+        val pkg = activity.packageName
+        when (name) {
+            "notifications" -> if (Build.VERSION.SDK_INT >= 33) {
+                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4711)
+            } else {
+                open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg))
+            }
+            "allFiles" -> if (Build.VERSION.SDK_INT >= 30) {
+                open(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$pkg")))
+            } else {
+                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 4712)
+            }
+            "battery" -> open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")))
+            else -> {
+                invoke.reject("unknown permission")
+                return
+            }
+        }
+        invoke.resolve(JSObject())
+    }
+
+    /** Schedule (or cancel) the periodic background scan. */
+    @Command
+    fun configureAutoScan(invoke: Invoke) {
+        val args = invoke.parseArgs(AutoScanArgs::class.java)
+        try {
+            AutoScan.configure(activity, args.enabled, args.hours, args.dataDir ?: "")
+            invoke.resolve(JSObject())
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "scheduling failed")
+        }
+    }
+
+    private fun open(intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(intent)
     }
 
     private fun collectApps(): List<JSObject> {

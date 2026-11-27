@@ -30,8 +30,7 @@
   "bundle": {
     "active": true,
     "targets": [
-      "nsis",
-      "msi"
+      "nsis"
     ],
     "publisher": "Marvin Ramm",
     "category": "Utility",

@@ -444,6 +444,37 @@ fn delete_quarantine(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     state.quarantine().delete(&id).map_err(err)
 }
 
+/// Android: which optional permissions are granted (`null` on desktop).
+#[tauri::command]
+fn android_permissions(app: AppHandle) -> CmdResult<Option<serde_json::Value>> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_android_guard::AndroidGuardExt;
+        let p = app.android_guard().permissions().map_err(err)?;
+        Ok(Some(serde_json::to_value(p).map_err(err)?))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+/// Android: ask for `notifications`, `allFiles` or `battery`.
+#[tauri::command]
+fn request_permission(app: AppHandle, name: String) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_android_guard::AndroidGuardExt;
+        app.android_guard().request_permission(&name).map_err(err)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, name);
+        Ok(())
+    }
+}
+
 /// Android: open the system dialog to uninstall a detected app.
 #[tauri::command]
 fn uninstall_app(app: AppHandle, package: String) -> CmdResult<()> {
@@ -486,6 +517,8 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
         }
     }
     settings.save(&state.data_dir).map_err(err)?;
+    #[cfg(target_os = "android")]
+    android::apply_auto_scan(&app, &settings, &state.data_dir);
     *state.settings.lock().map_err(err)? = settings;
     window::refresh_tray(&app);
     Ok(())
@@ -564,6 +597,11 @@ pub fn run() {
                 d
             };
             app.manage(create_state(data_dir));
+            #[cfg(target_os = "android")]
+            {
+                let st = app.state::<AppState>();
+                android::apply_auto_scan(app.handle(), &st.settings(), &st.data_dir);
+            }
 
             #[cfg(desktop)]
             {
@@ -594,6 +632,8 @@ pub fn run() {
             restore_quarantine,
             delete_quarantine,
             uninstall_app,
+            android_permissions,
+            request_permission,
             get_settings,
             save_settings,
             get_paths,

@@ -139,4 +139,10 @@
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
   th { color: var(--text-3); font-weight: 600; font-size: 12px; }
   @media (max-width: 1100px) { .sources { grid-template-columns: 1fr; } }
+  @media (max-width: 640px) {
+    .head { flex-wrap: wrap; gap: 12px; }
+    .stat strong { font-size: 18px; }
+    .keywarn { flex-wrap: wrap; }
+    table { font-size: 12px; }
+  }
 </style>

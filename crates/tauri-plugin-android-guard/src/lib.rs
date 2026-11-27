@@ -61,6 +61,32 @@ pub struct DeviceInfo {
     pub root_indicators: Vec<String>,
 }
 
+/// Optional permissions LTS asks for in the welcome screen.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Permissions {
+    pub notifications: bool,
+    /// Access to shared storage (scanning the Downloads folder).
+    pub all_files: bool,
+    /// Exempt from battery optimisation (reliable background scans).
+    pub battery: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct AutoScanArgs<'a> {
+    enabled: bool,
+    hours: u64,
+    data_dir: &'a str,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+struct PermissionArgs<'a> {
+    name: &'a str,
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 struct AppsResponse {
@@ -114,6 +140,43 @@ impl<R: Runtime> AndroidGuard<R> {
             let _ = UninstallArgs { package };
             Err(Error::Other("uninstalling apps is only possible on Android".into()))
         }
+    }
+}
+
+impl<R: Runtime> AndroidGuard<R> {
+    pub fn permissions(&self) -> Result<Permissions> {
+        #[cfg(target_os = "android")]
+        {
+            Ok(self.handle.run_mobile_plugin("permissions", ())?)
+        }
+        #[cfg(not(target_os = "android"))]
+        Ok(Permissions { notifications: true, all_files: true, battery: true })
+    }
+
+    /// `notifications`, `allFiles` or `battery`.
+    pub fn request_permission(&self, name: &str) -> Result<()> {
+        #[cfg(target_os = "android")]
+        {
+            let _: serde_json::Value = self.handle.run_mobile_plugin("requestPermission", PermissionArgs { name })?;
+            Ok(())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = PermissionArgs { name };
+            Ok(())
+        }
+    }
+
+    /// Schedule the periodic background scan (WorkManager); `hours = 0` or `enabled = false` cancels it.
+    pub fn configure_auto_scan(&self, enabled: bool, hours: u64, data_dir: &str) -> Result<()> {
+        let args = AutoScanArgs { enabled: enabled && hours > 0, hours, data_dir };
+        #[cfg(target_os = "android")]
+        {
+            let _: serde_json::Value = self.handle.run_mobile_plugin("configureAutoScan", args)?;
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = args;
+        Ok(())
     }
 }
 

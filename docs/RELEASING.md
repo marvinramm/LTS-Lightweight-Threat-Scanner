@@ -37,7 +37,6 @@ version in `tauri.conf.json` exists. If not, it creates the tag `v0.2.0` and bui
 | Asset | Purpose |
 |---|---|
 | `LTS_<v>_x64-setup.exe` | Windows installer (recommended, per-user, no admin needed) |
-| `LTS_<v>_x64_en-US.msi` | Windows installer for managed deployments |
 | `latest.json` + `.sig` files | metadata and signatures for the in-app updater |
 | `lts-windows-x86_64.exe` (+ `.sha256`) | Windows CLI |
 | `lts-linux-x86_64` (+ `.sha256`) | static Linux CLI (Unraid, servers) |

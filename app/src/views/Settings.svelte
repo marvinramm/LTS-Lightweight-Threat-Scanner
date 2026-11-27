@@ -93,6 +93,20 @@
       </div>
     </section>
 
+    {#if platform.android}
+    <section class="card group">
+      <h2>{t('Automatic scans')}</h2>
+      <div class="field">
+        <div><h3>{t('Background scan of your apps')}</h3><p class="faint small">{t('Runs with the gentle Eco profile when the battery is not low; signatures are refreshed on Wi-Fi.')}</p></div>
+        <div class="seg">
+          {#each [['off', 'Off'], ['daily', 'Daily'], ['weekly', 'Weekly']] as const as [id, label] (id)}
+            <button class:on={s.schedule.interval === id} onclick={() => s && (s.schedule.interval = id)}>{t(label)}</button>
+          {/each}
+        </div>
+      </div>
+    </section>
+    {/if}
+
     {#if !platform.android}
     <section class="card group">
       <h2>{t('Background & schedule')}</h2>
@@ -196,6 +210,10 @@
         <div><h3>{t('Animations')}</h3><p class="faint small">{t('GPU-accelerated and only during active operations. The system setting "reduce animations" is always respected.')}</p></div>
         <label class="switch"><input type="checkbox" bind:checked={s.animations} /><span></span></label>
       </div>
+      <div class="field">
+        <div><h3>{t('Welcome screen')}</h3><p class="faint small">{t('Language, abuse.ch key, permissions and automatic scans in one place.')}</p></div>
+        <button class="btn sm" onclick={() => app.settings && saveSettings({ ...app.settings, onboarded: false }, true)}>{t('Show again')}</button>
+      </div>
     </section>
   </div>
 {/if}
@@ -209,5 +227,14 @@
   .num .input { width: 110px; }
   .ex { padding: 6px 10px; background: var(--bg-2); border-radius: 8px; color: var(--text-2); }
   .sched { flex-wrap: wrap; justify-content: flex-end; }
+
+  @media (max-width: 640px) {
+    .head { flex-wrap: wrap; gap: 12px; }
+    .field { flex-wrap: wrap; gap: 10px 16px; }
+    .field > div:first-child { flex: 1 1 200px; min-width: 0; }
+    .field > .seg, .sched { width: 100%; justify-content: stretch; }
+    .sched .seg { width: 100%; }
+    .hour { width: 100%; }
+  }
   .hour { width: auto; height: 40px; }
 </style>

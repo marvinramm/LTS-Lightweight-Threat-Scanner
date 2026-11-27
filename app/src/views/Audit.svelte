@@ -175,6 +175,20 @@
   .none { display: flex; gap: 10px; align-items: center; color: var(--ok); }
 
   .autostart { margin-top: 22px; }
+
+  @media (max-width: 640px) {
+    .head { flex-wrap: wrap; gap: 12px; }
+    .summary { flex-direction: column; align-items: stretch; gap: 16px; }
+    .summary :global(.ring) { align-self: center; }
+    .counts { flex-direction: column; gap: 6px; }
+    .cnt { flex-direction: row; align-items: center; gap: 12px; padding: 8px 14px; }
+    .cnt strong { font-size: 22px; min-width: 32px; }
+    .meta { position: static; text-align: center; }
+    summary { flex-wrap: wrap; padding: 12px 14px; gap: 8px 10px; }
+    .ttl { flex: 1 1 calc(100% - 40px); }
+    .body { padding: 0 14px 14px; }
+    .toolbar .seg { width: 100%; }
+  }
   .entries { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 460px; overflow-y: auto; }
   .entries li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); border: 1px solid var(--border); }
   .entries li.sus { border-color: rgba(255, 85, 119, 0.5); }

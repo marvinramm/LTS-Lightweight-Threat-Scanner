@@ -119,6 +119,13 @@ export interface Settings {
   schedule: { interval: 'off' | 'daily' | 'weekly'; kind: 'quick' | 'full'; hour: number };
   yara: boolean;
   clamav_pattern_limit: number;
+  onboarded: boolean;
+}
+
+export interface AndroidPermissions {
+  notifications: boolean;
+  allFiles: boolean;
+  battery: boolean;
 }
 
 export interface AutostartEntry {
@@ -211,4 +218,6 @@ export const api = {
   currentScan: () => backend.invoke<CurrentScan | null>('get_current_scan'),
   autostart: () => backend.invoke<AutostartEntry[]>('list_autostart'),
   uninstallApp: (pkg: string) => backend.invoke<void>('uninstall_app', { package: pkg }),
+  androidPermissions: () => backend.invoke<AndroidPermissions | null>('android_permissions'),
+  requestPermission: (name: keyof AndroidPermissions) => backend.invoke<void>('request_permission', { name }),
 };

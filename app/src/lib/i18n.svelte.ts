@@ -294,8 +294,33 @@ const de: Record<string, string> = {
   Full: 'Vollständig',
   'from {h}:00': 'ab {h}:00 Uhr',
   Notifications: 'Benachrichtigungen',
-  'Show a Windows notification when a background scan finds something.':
-    'Windows-Benachrichtigung, wenn ein Hintergrund-Scan etwas findet.',
+  'Show a notification when a background scan finds something.':
+    'Benachrichtigung, wenn ein Hintergrund-Scan etwas findet.',
+  'Start automatically after login': 'Nach der Anmeldung automatisch starten',
+  'Rule match': 'Regel-Treffer',
+  'Installed apps': 'Installierte Apps',
+  'Checks the APK of every app you installed against the malware databases and rules.':
+    'Prüft die APK jeder installierten App mit den Malware-Datenbanken und Regeln.',
+  'All apps & downloads': 'Alle Apps & Downloads',
+  'Also system apps and the Downloads folder.': 'Auch System-Apps und den Download-Ordner.',
+  Uninstall: 'Deinstallieren',
+  'Keep Google Play Protect enabled.': 'Lass Google Play Protect aktiv.',
+  'LTS checks your apps against threat-intelligence feeds and rules and shows risky settings and permissions. Install apps only from app stores you trust.':
+    'LTS prüft deine Apps mit Threat-Intelligence-Feeds und Regeln und zeigt riskante Einstellungen und Berechtigungen. Installiere Apps nur aus App-Stores, denen du vertraust.',
+  'YARA checked': 'YARA geprüft',
+  'YARA rules': 'YARA-Regeln',
+  'patterns, not just hashes': 'Muster statt nur Hashes',
+  'Curated YARA rules from many security researchers. They recognise malware families by their patterns – including modified variants that no hash list knows yet.':
+    'Kuratierte YARA-Regeln vieler Sicherheitsforscher. Sie erkennen Malware-Familien an ihren Mustern – auch veränderte Varianten, die noch in keiner Hashliste stehen.',
+  'List of vulnerabilities that are being actively exploited. Installed programs are checked against it in the vulnerability check.':
+    'Liste der Schwachstellen, die aktiv ausgenutzt werden. Installierte Programme werden bei der Schwachstellenprüfung damit abgeglichen.',
+  'Import your own hash lists (SHA-256/MD5), MalwareBazaar CSV dumps or ClamAV files (.hdb/.hsb/.cvd). Own YARA rules (.yar) go into the yara folder.':
+    'Eigene Hashlisten (SHA-256/MD5), MalwareBazaar-CSV-Dumps oder ClamAV-Dateien (.hdb/.hsb/.cvd) importieren. Eigene YARA-Regeln (.yar) gehören in den Ordner yara.',
+  'Recognises malware families by their patterns, also modified variants. Only programs, scripts and documents are checked.':
+    'Erkennt Malware-Familien an ihren Mustern, auch veränderte Varianten. Geprüft werden nur Programme, Skripte und Dokumente.',
+  'ClamAV patterns': 'ClamAV-Muster',
+  'Maximum number of ClamAV pattern signatures used as rules (only with ClamAV files). 10,000 ≈ 35 MB RAM during a scan; 0 = off.':
+    'Höchstzahl der ClamAV-Mustersignaturen, die als Regeln genutzt werden (nur mit ClamAV-Dateien). 10.000 ≈ 35 MB RAM während eines Scans; 0 = aus.',
   'Update automatically': 'Automatisch aktualisieren',
   'On start-up, if the signatures are older than 24 hours.': 'Beim Start, wenn die Signaturen älter als 24 Stunden sind.',
   'Free at auth.abuse.ch (e.g. sign in with GitHub). Only ever sent to abuse.ch.':

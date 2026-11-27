@@ -3,18 +3,26 @@
 //! The window is created on demand and destroyed when closed (with "close to
 //! tray" enabled), so the WebView does not use any memory while LTS sits in the tray.
 
+#[cfg(desktop)]
 use crate::{AppState, ScanKind};
+#[cfg(desktop)]
 use lts_core::tr;
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewWindowBuilder, Wry};
+#[cfg(desktop)]
+use tauri::Wry;
+use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 
 const MAIN: &str = "main";
+#[cfg(desktop)]
 const TRAY: &str = "lts-tray";
 
 /// Show the main window – focus it if it exists, otherwise create it.
 pub fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) {
+        #[cfg(desktop)]
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -34,6 +42,7 @@ pub fn is_visible(app: &AppHandle) -> bool {
     app.get_webview_window(MAIN).and_then(|w| w.is_visible().ok()).unwrap_or(false)
 }
 
+#[cfg(desktop)]
 fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let state = app.state::<AppState>();
     let l = state.lang();
@@ -46,6 +55,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     Menu::with_items(app, &[&open, &quick, &stop, &sep, &quit])
 }
 
+#[cfg(desktop)]
 fn tooltip(app: &AppHandle) -> String {
     let state = app.state::<AppState>();
     let l = state.lang();
@@ -56,6 +66,7 @@ fn tooltip(app: &AppHandle) -> String {
     }
 }
 
+#[cfg(desktop)]
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY)
         .tooltip(tooltip(app))
@@ -93,6 +104,9 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 
 /// Update menu (language, scan state) and tooltip.
 pub fn refresh_tray(app: &AppHandle) {
+    #[cfg(mobile)]
+    let _ = app;
+    #[cfg(desktop)]
     if let Some(tray) = app.tray_by_id(TRAY) {
         if let Ok(m) = menu(app) {
             let _ = tray.set_menu(Some(m));

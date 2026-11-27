@@ -6,6 +6,8 @@
 //! - Closing the window destroys the WebView; in the tray only this small Rust
 //!   process keeps running (a few MB), and the UI is recreated on demand.
 
+#[cfg(target_os = "android")]
+mod android;
 mod background;
 mod window;
 
@@ -22,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+#[cfg(desktop)]
 use tauri_plugin_autostart::ManagerExt as _;
 
 /// Command-line flag used by the autostart entry.
@@ -35,6 +38,7 @@ pub struct AppState {
     settings: Mutex<Settings>,
     last_audit: Mutex<Option<AuditReport>>,
     app_update: Mutex<Option<background::AppUpdate>>,
+    #[cfg_attr(mobile, allow(dead_code))] // self-update is desktop-only
     installing: AtomicBool,
 }
 
@@ -153,6 +157,13 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
     if slot.is_some() {
         return Err(tr!(l, "A scan is already running.", "Es läuft bereits ein Scan.").into());
     }
+    #[cfg(target_os = "android")]
+    let (mut roots, owners) = match kind {
+        // Android: the APKs of the installed apps (+ Downloads for the full scan)
+        ScanKind::Custom => (custom, Default::default()),
+        _ => android::scan_targets(app, kind == ScanKind::Full),
+    };
+    #[cfg(not(target_os = "android"))]
     let mut roots = match kind {
         ScanKind::Quick => paths::quick_scan_paths(),
         ScanKind::Full => paths::full_scan_roots(),
@@ -161,7 +172,7 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
     if roots.is_empty() {
         return Err(tr!(l, "No paths selected for scanning.", "Keine Pfade zum Scannen ausgewählt.").into());
     }
-    if kind != ScanKind::Custom {
+    if kind != ScanKind::Custom && cfg!(not(target_os = "android")) {
         roots.extend(paths::deep_targets(settings.scan_processes, settings.scan_autostart));
     }
     let mut opts = ScanOptions::new(roots);
@@ -190,7 +201,17 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
                 opts.yara = YaraRules::load(&data_dir, clamav_limit).map(Arc::new);
             }
             let emitter = app.clone();
-            let summary = scanner::scan(&opts, &db, &control, &move |ev| {
+            // Android: attribute APK hits to their app (label + package for "uninstall")
+            #[cfg(target_os = "android")]
+            let tag = move |d: &mut Detection| {
+                if let Some((label, pkg)) = owners.get(&d.path) {
+                    d.app = Some(pkg.clone());
+                    d.reason.get_or_insert_with(|| format!("App: {label}"));
+                }
+            };
+            #[cfg(not(target_os = "android"))]
+            let tag = |_: &mut Detection| {};
+            let summary = scanner::scan(&opts, &db, &control, &|ev| {
                 let state = emitter.state::<AppState>();
                 match ev {
                     ScanEvent::Progress(p) => {
@@ -201,7 +222,8 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
                         }
                         let _ = emitter.emit("scan-progress", p);
                     }
-                    ScanEvent::Threat(d) => {
+                    ScanEvent::Threat(mut d) => {
+                        tag(&mut d);
                         if let Ok(mut g) = state.scan.lock() {
                             if let Some(s) = g.as_mut() {
                                 s.detections.push(d.clone());
@@ -212,6 +234,8 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
                 }
             });
             drop(db);
+            let mut summary = summary;
+            summary.detections.iter_mut().for_each(tag);
             let state = app.state::<AppState>();
             history::save(&state.data_dir, &summary);
             if let Ok(mut g) = state.scan.lock() {
@@ -254,7 +278,20 @@ async fn run_audit(app: AppHandle) -> CmdResult<AuditReport> {
         let st = app.state::<AppState>();
         (st.lang(), st.data_dir.clone())
     };
-    let report = tauri::async_runtime::spawn_blocking(move || audit::run(l, &data_dir)).await.map_err(err)?;
+    #[allow(unused_mut)]
+    let mut report = tauri::async_runtime::spawn_blocking(move || audit::run(l, &data_dir)).await.map_err(err)?;
+    #[cfg(target_os = "android")]
+    {
+        report.findings.extend(android::audit(l, &app));
+        let rank = |f: &audit::Finding| match f.status {
+            audit::Status::Fail => 0,
+            audit::Status::Warn => 1,
+            audit::Status::Info => 2,
+            audit::Status::Pass => 3,
+        };
+        report.findings.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.severity.cmp(&a.severity)));
+        report.score = audit::score(&report.findings);
+    }
     let state = app.state::<AppState>();
     if let Ok(mut g) = state.last_audit.lock() {
         *g = Some(report.clone());
@@ -407,24 +444,46 @@ fn delete_quarantine(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     state.quarantine().delete(&id).map_err(err)
 }
 
+/// Android: open the system dialog to uninstall a detected app.
+#[tauri::command]
+fn uninstall_app(app: AppHandle, package: String) -> CmdResult<()> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_android_guard::AndroidGuardExt;
+        app.android_guard().uninstall(&package).map_err(err)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, package);
+        Err("Only available on Android.".into())
+    }
+}
+
 // ───────────────────────────── Settings ─────────────────────────────
 
 #[tauri::command]
 fn get_settings(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Settings> {
+    #[allow(unused_mut)]
     let mut s = state.settings();
     // the OS autostart entry is the source of truth
+    #[cfg(desktop)]
     if let Ok(enabled) = app.autolaunch().is_enabled() {
         s.start_with_system = enabled;
     }
+    #[cfg(mobile)]
+    let _ = app;
     Ok(s)
 }
 
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
-    let autolaunch = app.autolaunch();
-    if autolaunch.is_enabled().unwrap_or(false) != settings.start_with_system {
-        let res = if settings.start_with_system { autolaunch.enable() } else { autolaunch.disable() };
-        res.map_err(err)?;
+    #[cfg(desktop)]
+    {
+        let autolaunch = app.autolaunch();
+        if autolaunch.is_enabled().unwrap_or(false) != settings.start_with_system {
+            let res = if settings.start_with_system { autolaunch.enable() } else { autolaunch.disable() };
+            res.map_err(err)?;
+        }
     }
     settings.save(&state.data_dir).map_err(err)?;
     *state.settings.lock().map_err(err)? = settings;
@@ -461,39 +520,63 @@ fn maybe_auto_update(app: &AppHandle) {
     });
 }
 
-pub fn run() {
-    let data_dir = paths::data_dir();
+fn create_state(data_dir: PathBuf) -> AppState {
     let _ = std::fs::create_dir_all(&data_dir);
     let settings = Settings::load(&data_dir);
     let db = open_db(&update::db_path(&data_dir));
-    let start_minimized = std::env::args().any(|a| a == MINIMIZED_FLAG);
+    AppState {
+        data_dir,
+        db: RwLock::new(Arc::new(db)),
+        scan: Mutex::new(None),
+        updating: AtomicBool::new(false),
+        settings: Mutex::new(settings),
+        last_audit: Mutex::new(None),
+        app_update: Mutex::new(None),
+        installing: AtomicBool::new(false),
+    }
+}
 
-    let app = tauri::Builder::default()
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
         // must be first: a second launch just shows the running instance
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| window::show(app)))
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_notification::init())
         // (the launcher argument is required by the API but only used on macOS, which LTS does not target)
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![MINIMIZED_FLAG])))
-        .manage(AppState {
-            data_dir,
-            db: RwLock::new(Arc::new(db)),
-            scan: Mutex::new(None),
-            updating: AtomicBool::new(false),
-            settings: Mutex::new(settings),
-            last_audit: Mutex::new(None),
-            app_update: Mutex::new(None),
-            installing: AtomicBool::new(false),
-        })
-        .setup(move |app| {
-            window::create_tray(app.handle())?;
-            if !start_minimized {
-                window::show(app.handle());
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![MINIMIZED_FLAG])));
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_android_guard::init());
+
+    let app = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            // desktop: shared data folder with the CLI; Android: the app's private storage
+            #[cfg(desktop)]
+            let data_dir = paths::data_dir();
+            #[cfg(mobile)]
+            let data_dir = {
+                let d = app.path().app_local_data_dir()?;
+                // make lts-core's default paths (quarantine exclusion, …) agree
+                std::env::set_var("LTS_DATA_DIR", &d);
+                d
+            };
+            app.manage(create_state(data_dir));
+
+            #[cfg(desktop)]
+            {
+                window::create_tray(app.handle())?;
+                if !std::env::args().any(|a| a == MINIMIZED_FLAG) {
+                    window::show(app.handle());
+                }
+                background::spawn_app_update_loop(app.handle());
+                background::spawn_scheduler(app.handle());
             }
+            #[cfg(mobile)]
+            window::show(app.handle());
             maybe_auto_update(app.handle());
-            background::spawn_app_update_loop(app.handle());
-            background::spawn_scheduler(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -510,6 +593,7 @@ pub fn run() {
             list_quarantine,
             restore_quarantine,
             delete_quarantine,
+            uninstall_app,
             get_settings,
             save_settings,
             get_paths,

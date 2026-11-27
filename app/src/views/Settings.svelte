@@ -1,7 +1,7 @@
 <script lang="ts">
   import { open } from '@tauri-apps/plugin-dialog';
   import Icon from '../lib/Icon.svelte';
-  import { app, checkAppUpdate, installAppUpdate, saveSettings } from '../lib/store.svelte';
+  import { app, checkAppUpdate, installAppUpdate, platform, saveSettings } from '../lib/store.svelte';
   import { profileLabel } from '../lib/format';
   import { t } from '../lib/i18n.svelte';
   import type { LangPref, Profile, Settings } from '../lib/api';
@@ -54,6 +54,7 @@
         <div><h3>{t('Look inside archives')}</h3><p class="faint small">{t('Checks the files inside ZIP, JAR, APK and Office documents (zip-bomb protected).')}</p></div>
         <label class="switch"><input type="checkbox" bind:checked={s.scan_archives} /><span></span></label>
       </div>
+      {#if !platform.android}
       <div class="field">
         <div><h3>{t('Check running programs')}</h3><p class="faint small">{t('Quick and full scans also check the executables of all running programs.')}</p></div>
         <label class="switch"><input type="checkbox" bind:checked={s.scan_processes} /><span></span></label>
@@ -61,6 +62,15 @@
       <div class="field">
         <div><h3>{t('Check autostart entries')}</h3><p class="faint small">{t('Quick and full scans also check everything that starts automatically (run keys, services, tasks).')}</p></div>
         <label class="switch"><input type="checkbox" bind:checked={s.scan_autostart} /><span></span></label>
+      </div>
+      {/if}
+      <div class="field">
+        <div><h3>{t('YARA rules')}</h3><p class="faint small">{t('Recognises malware families by their patterns, also modified variants. Only programs, scripts and documents are checked.')}</p></div>
+        <label class="switch"><input type="checkbox" bind:checked={s.yara} /><span></span></label>
+      </div>
+      <div class="field">
+        <div><h3>{t('ClamAV patterns')}</h3><p class="faint small">{t('Maximum number of ClamAV pattern signatures used as rules (only with ClamAV files). 10,000 ≈ 35 MB RAM during a scan; 0 = off.')}</p></div>
+        <div class="row num"><input class="input" type="number" min="0" max="200000" step="1000" bind:value={s.clamav_pattern_limit} /></div>
       </div>
       <div class="field">
         <div><h3>{t('Heuristics')}</h3><p class="faint small">{t('Detects masquerading tricks such as "Invoice.pdf.exe" or reversed file extensions.')}</p></div>
@@ -83,10 +93,11 @@
       </div>
     </section>
 
+    {#if !platform.android}
     <section class="card group">
       <h2>{t('Background & schedule')}</h2>
       <div class="field">
-        <div><h3>{t('Start with Windows')}</h3><p class="faint small">{t('Starts minimized to the tray. While in the tray, LTS uses only a few MB of RAM.')}</p></div>
+        <div><h3>{platform.windows ? t('Start with Windows') : t('Start automatically after login')}</h3><p class="faint small">{t('Starts minimized to the tray. While in the tray, LTS uses only a few MB of RAM.')}</p></div>
         <label class="switch"><input type="checkbox" bind:checked={s.start_with_system} /><span></span></label>
       </div>
       <div class="field">
@@ -114,10 +125,11 @@
         </div>
       </div>
       <div class="field">
-        <div><h3>{t('Notifications')}</h3><p class="faint small">{t('Show a Windows notification when a background scan finds something.')}</p></div>
+        <div><h3>{t('Notifications')}</h3><p class="faint small">{t('Show a notification when a background scan finds something.')}</p></div>
         <label class="switch"><input type="checkbox" bind:checked={s.notifications} /><span></span></label>
       </div>
     </section>
+    {/if}
 
     <section class="card group">
       <h2>{t('Database')}</h2>
@@ -135,6 +147,7 @@
       </div>
     </section>
 
+    {#if !platform.android}
     <section class="card group">
       <h2>{t('Updates')}</h2>
       <div class="field">
@@ -167,6 +180,7 @@
         <label class="switch"><input type="checkbox" bind:checked={s.auto_install_updates} /><span></span></label>
       </div>
     </section>
+    {/if}
 
     <section class="card group">
       <h2>{t('Appearance')}</h2>

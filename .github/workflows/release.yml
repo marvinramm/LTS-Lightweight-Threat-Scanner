@@ -6,8 +6,11 @@ name: Release
 # Assets:
 #   - Windows installers (.msi / -setup.exe) + latest.json for the in-app updater
 #   - lts-windows-x86_64.exe  (CLI)
+#   - Linux desktop app (.AppImage / .deb)
 #   - lts-linux-x86_64        (CLI, statically linked – runs on Unraid & any x86_64 Linux)
 #   - a .sha256 checksum next to each CLI binary (used by `lts self-update`)
+#   - Docker image ghcr.io/<owner>/lts (CLI for servers)
+#   - Android APK
 on:
   push:
     branches: [main]
@@ -15,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release
@@ -131,3 +135,102 @@ jobs:
           file lts-linux-x86_64 | grep -q "static" || { echo "::error::binary is not static"; exit 1; }
           sha256sum lts-linux-x86_64 | cut -d' ' -f1 > lts-linux-x86_64.sha256
           gh release upload "$TAG" lts-linux-x86_64 lts-linux-x86_64.sha256 --clobber
+
+      - name: Docker image (ghcr.io)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/lts"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$image:${TAG#v}" -t "$image:latest" .
+          docker run --rm "$image:${TAG#v}" --version
+          docker push "$image:${TAG#v}"
+          docker push "$image:latest"
+
+  linux-app:
+    name: Linux desktop app
+    needs: [check, windows]
+    runs-on: ubuntu-22.04 # older glibc → runs on more distributions
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: System libraries (WebKitGTK, tray)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+        working-directory: app
+      - name: Signed or unsigned build?
+        id: sign
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "args=--bundles appimage,deb" >> "$GITHUB_OUTPUT"
+          else
+            echo "args=--bundles appimage,deb --config src-tauri/tauri.unsigned.conf.json" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build AppImage + .deb and attach them to the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: app
+          tagName: ${{ env.TAG }}
+          releaseName: 'LTS ${{ env.TAG }}'
+          releaseCommitish: ${{ github.sha }}
+          releaseDraft: false
+          args: ${{ steps.sign.outputs.args }}
+
+  android:
+    name: Android APK
+    needs: [check, windows]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Android NDK
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+        working-directory: app
+      - name: Build APK
+        run: scripts/build-android.sh
+        env:
+          OUT: ${{ github.workspace }}/lts-android.apk
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          name="LTS_${TAG#v}_android-arm64.apk"
+          mv lts-android.apk "$name"
+          gh release upload "$TAG" "$name" --clobber
+

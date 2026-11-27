@@ -81,6 +81,16 @@ fi
 Add `--quarantine` to the scan command to move detections into `$LTS_DATA_DIR/quarantine` automatically
 (`./lts quarantine list | restore <ID> | delete <ID>`).
 
+## Alternative: Docker
+
+```bash
+docker run --rm -v /mnt/user/appdata/lts:/data -e LTS_ABUSE_CH_AUTH_KEY=YOUR_KEY ghcr.io/marvinramm/lts update
+docker run --rm -v /mnt/user/appdata/lts:/data -v /mnt/user/downloads:/scan:ro ghcr.io/marvinramm/lts
+```
+
+Instead of the Unraid notify script you can also use the built-in webhooks, e.g.
+`--webhook https://ntfy.sh/my-topic --webhook-format ntfy` – see [SERVER.md](SERVER.md).
+
 ## Updating
 
 `./lts self-update` downloads the latest release from GitHub, verifies its SHA-256 checksum and replaces the

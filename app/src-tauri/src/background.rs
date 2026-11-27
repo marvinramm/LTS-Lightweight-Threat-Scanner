@@ -1,21 +1,37 @@
 //! Background jobs: app self-update, scheduled scans and notifications.
 
-use crate::{launch_scan, window, AppState, CmdResult, ScanKind};
-use lts_core::config::{ScheduleInterval, ScheduledKind};
-use lts_core::scanner::{DetectionKind, ScanProfile, ScanSummary};
+//! (Self-update and the scheduler exist on the desktop only: Android updates come
+//! as a new APK, and Android does not allow apps to run permanently in the background.)
+
+use crate::{window, AppState, CmdResult};
+#[cfg(desktop)]
+use crate::{launch_scan, ScanKind};
+#[cfg(desktop)]
+use lts_core::config::ScheduledKind;
+use lts_core::config::ScheduleInterval;
+#[cfg(desktop)]
+use lts_core::scanner::ScanProfile;
+use lts_core::scanner::{DetectionKind, ScanSummary};
 use lts_core::tr;
 use serde::{Deserialize, Serialize};
+#[cfg(desktop)]
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(desktop)]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_notification::NotificationExt;
+#[cfg(desktop)]
 use tauri_plugin_updater::UpdaterExt;
 
 /// How often the running app looks for a new LTS release.
+#[cfg(desktop)]
 const APP_UPDATE_INTERVAL: Duration = Duration::from_secs(6 * 3600);
 /// How often the scheduler checks whether a scan is due.
+#[cfg_attr(mobile, allow(dead_code))]
 const SCHEDULER_TICK: Duration = Duration::from_secs(5 * 60);
 
+#[cfg_attr(mobile, allow(dead_code))]
 fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
@@ -51,12 +67,14 @@ pub fn notify_scan_result(app: &AppHandle, s: &ScanSummary, scheduled: bool) {
 // ───────────────────────────── Scheduled scans ─────────────────────────────
 
 #[derive(Serialize, Deserialize, Default)]
+#[cfg_attr(mobile, allow(dead_code))]
 struct ScheduleState {
     last_unix: u64,
 }
 
 /// Is a scheduled scan due? Runs once per interval after the configured hour;
 /// if the PC was never on at that hour, it runs anyway one day late.
+#[cfg_attr(mobile, allow(dead_code))]
 pub fn is_due(interval: ScheduleInterval, hour: u8, last: u64, now: u64, local_hour: u32) -> bool {
     let gap = match interval {
         ScheduleInterval::Off => return false,
@@ -67,6 +85,7 @@ pub fn is_due(interval: ScheduleInterval, hour: u8, last: u64, now: u64, local_h
     (elapsed >= gap && local_hour >= u32::from(hour)) || elapsed >= gap + 86400
 }
 
+#[cfg(desktop)]
 pub fn spawn_scheduler(app: &AppHandle) {
     let app = app.clone();
     std::thread::Builder::new()
@@ -81,6 +100,7 @@ pub fn spawn_scheduler(app: &AppHandle) {
         .ok();
 }
 
+#[cfg(desktop)]
 fn scheduler_tick(app: &AppHandle) {
     use chrono::Timelike;
     let state = app.state::<AppState>();
@@ -126,34 +146,54 @@ pub struct AppUpdate {
 }
 
 #[derive(Serialize, Clone)]
+#[cfg(desktop)]
 struct AppUpdateProgress {
     downloaded: u64,
     total: Option<u64>,
 }
 
 /// Ask GitHub Releases (`latest.json`) whether a newer, signed version exists.
+#[cfg(desktop)]
 async fn find_app_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
     app.updater().map_err(err)?.check().await.map_err(err)
 }
 
 #[tauri::command]
 pub async fn check_app_update(app: AppHandle) -> CmdResult<Option<AppUpdate>> {
+    #[cfg(mobile)]
+    #[allow(clippy::needless_return)] // the desktop code follows below
+    {
+        let _ = app;
+        return Ok(None);
+    }
+    #[cfg(desktop)]
     let found = find_app_update(&app).await?.map(|u| AppUpdate {
         version: u.version.clone(),
         current_version: u.current_version.clone(),
         notes: u.body.clone(),
         date: u.date.map(|d| d.to_string()),
     });
-    let state = app.state::<AppState>();
-    *state.app_update.lock().map_err(err)? = found.clone();
-    if let Some(u) = &found {
-        let _ = app.emit("app-update-available", u);
+    #[cfg(desktop)]
+    {
+        let state = app.state::<AppState>();
+        *state.app_update.lock().map_err(err)? = found.clone();
+        if let Some(u) = &found {
+            let _ = app.emit("app-update-available", u);
+        }
+        Ok(found)
     }
-    Ok(found)
 }
 
 /// Download, verify (signature) and install the update, then restart.
 #[tauri::command]
+#[cfg(mobile)]
+pub async fn install_app_update(app: AppHandle) -> CmdResult<()> {
+    let _ = app;
+    Err("Updates come as a new APK on Android.".into())
+}
+
+#[tauri::command]
+#[cfg(desktop)]
 pub async fn install_app_update(app: AppHandle) -> CmdResult<()> {
     let state = app.state::<AppState>();
     let l = state.lang();
@@ -205,6 +245,7 @@ pub fn get_app_update(state: State<'_, AppState>) -> Option<AppUpdate> {
 
 /// Background check: shortly after start, then every few hours. Installs
 /// automatically if enabled – but never in the middle of a scan or DB update.
+#[cfg(desktop)]
 pub fn spawn_app_update_loop(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {

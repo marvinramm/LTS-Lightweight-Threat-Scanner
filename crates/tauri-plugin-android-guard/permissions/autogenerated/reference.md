@@ -1,0 +1,91 @@
+## Default Permission
+
+No permissions are exposed to the web view – the plugin is used from Rust only.
+
+## Permission Table
+
+<table>
+<tr>
+<th>Identifier</th>
+<th>Description</th>
+</tr>
+
+
+<tr>
+<td>
+
+`android-guard:allow-apps`
+
+</td>
+<td>
+
+Enables the apps command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-apps`
+
+</td>
+<td>
+
+Denies the apps command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:allow-device`
+
+</td>
+<td>
+
+Enables the device command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-device`
+
+</td>
+<td>
+
+Denies the device command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:allow-uninstall`
+
+</td>
+<td>
+
+Enables the uninstall command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-uninstall`
+
+</td>
+<td>
+
+Denies the uninstall command without any pre-configured scope.
+
+</td>
+</tr>
+</table>

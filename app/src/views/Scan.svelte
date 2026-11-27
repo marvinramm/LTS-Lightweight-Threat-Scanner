@@ -3,36 +3,53 @@
   import Icon from '../lib/Icon.svelte';
   import Radar from '../components/Radar.svelte';
   import { api, type Detection, type Profile, type ScanKind, type Settings } from '../lib/api';
-  import { app, refreshOverview, saveSettings, startScan, toast } from '../lib/store.svelte';
+  import { app, platform, refreshOverview, saveSettings, startScan, toast } from '../lib/store.svelte';
   import { bytes, duration, num, profileLabel } from '../lib/format';
   import { t } from '../lib/i18n.svelte';
 
   let kind = $state<ScanKind>('quick');
   let custom = $state<string[]>([]);
 
-  const kinds = $derived([
-    { id: 'quick' as ScanKind, title: t('Quick scan'), text: t('Downloads, Desktop, Temp, running programs & autostart – the most common infection spots.'), icon: 'bolt' },
-    { id: 'full' as ScanKind, title: t('Full scan'), text: t('All local drives. Repeated scans are very fast thanks to the hash cache.'), icon: 'scan' },
-    { id: 'custom' as ScanKind, title: t('Custom'), text: t('Check specific folders or drives, e.g. a USB stick.'), icon: 'folder' },
-  ]);
+  const kinds = $derived(
+    platform.android
+      ? [
+          { id: 'quick' as ScanKind, title: t('Installed apps'), text: t('Checks the APK of every app you installed against the malware databases and rules.'), icon: 'bolt' },
+          { id: 'full' as ScanKind, title: t('All apps & downloads'), text: t('Also system apps and the Downloads folder.'), icon: 'scan' },
+        ]
+      : [
+          { id: 'quick' as ScanKind, title: t('Quick scan'), text: t('Downloads, Desktop, Temp, running programs & autostart – the most common infection spots.'), icon: 'bolt' },
+          { id: 'full' as ScanKind, title: t('Full scan'), text: t('All local drives. Repeated scans are very fast thanks to the hash cache.'), icon: 'scan' },
+          { id: 'custom' as ScanKind, title: t('Custom'), text: t('Check specific folders or drives, e.g. a USB stick.'), icon: 'folder' },
+        ],
+  );
   const profiles = $derived([
     { id: 'eco' as Profile, icon: 'leaf', text: t('1 thread, lowest priority – unnoticeable in the background.') },
     { id: 'balanced' as Profile, icon: 'gauge', text: t('Half the cores, background priority – recommended.') },
     { id: 'turbo' as Profile, icon: 'bolt', text: t('All cores, normal priority – maximum speed.') },
   ]);
   type DeepKey = 'scan_archives' | 'scan_processes' | 'scan_autostart';
-  const deep = $derived([
-    { key: 'scan_archives' as DeepKey, title: t('Inside archives'), text: t('ZIP, JAR, APK, Office documents') },
-    { key: 'scan_processes' as DeepKey, title: t('Running programs'), text: t('Executables currently in memory') },
-    { key: 'scan_autostart' as DeepKey, title: t('Autostart entries'), text: t('Run keys, services, scheduled tasks') },
-  ]);
+  const deep = $derived(
+    [
+      { key: 'scan_archives' as DeepKey, title: t('Inside archives'), text: t('ZIP, JAR, APK, Office documents') },
+      { key: 'scan_processes' as DeepKey, title: t('Running programs'), text: t('Executables currently in memory') },
+      { key: 'scan_autostart' as DeepKey, title: t('Autostart entries'), text: t('Run keys, services, scheduled tasks') },
+    ].filter((d) => !platform.android || d.key === 'scan_archives'),
+  );
+
+  async function uninstall(d: Detection) {
+    try {
+      await api.uninstallApp(d.app!);
+    } catch (e) {
+      toast('error', String(e));
+    }
+  }
 
   const p = $derived(app.scan.progress);
   const running = $derived(app.scan.running);
   const fraction = $derived(p && p.walking_done && p.files_discovered > 0 ? (p.files_scanned + p.files_skipped) / p.files_discovered : 0);
   const rate = $derived(p && p.elapsed_ms > 500 ? (p.bytes_read / p.elapsed_ms) * 1000 : 0);
   const visible = $derived(app.scan.detections.filter((d) => !app.scan.handled[key(d)]));
-  const threats = $derived(app.scan.detections.filter((d) => d.kind === 'signature').length);
+  const threats = $derived(app.scan.detections.filter((d) => d.kind === 'signature' || d.kind === 'rule').length);
   const runningTitle = $derived(
     p?.paused
       ? t('Paused')
@@ -70,8 +87,8 @@
     refreshOverview();
   }
 
-  const kindLabel = $derived({ signature: t('Malware'), heuristic: t('Suspicious'), test: t('Test file') });
-  const kindTone = { signature: 'danger', heuristic: 'warn', test: 'info' };
+  const kindLabel = $derived({ signature: t('Malware'), heuristic: t('Suspicious'), test: t('Test file'), rule: t('Rule match') });
+  const kindTone = { signature: 'danger', heuristic: 'warn', test: 'info', rule: 'danger' };
 </script>
 
 <header class="row between head">
@@ -107,7 +124,7 @@
         <div><span class="faint small">{t('Discovered')}</span><strong>{num(p?.files_discovered ?? 0)}</strong></div>
         <div><span class="faint small">{t('Read')}</span><strong>{bytes(p?.bytes_read ?? 0)}</strong></div>
         <div><span class="faint small">{t('Throughput')}</span><strong>{bytes(rate)}/s</strong></div>
-        <div><span class="faint small">{t('From cache')}</span><strong>{num(p?.files_from_cache ?? 0)}</strong></div>
+        <div><span class="faint small">{t('YARA checked')}</span><strong>{num(p?.yara_files ?? 0)}</strong></div>
         <div><span class="faint small">{t('In archives')}</span><strong>{num(p?.archive_entries ?? 0)}</strong></div>
         <div class:alert={(p?.threats ?? 0) > 0}><span class="faint small">{t('Detections')}</span><strong>{p?.threats ?? 0}</strong></div>
       </div>
@@ -209,8 +226,8 @@
   <section class="card detections">
     <div class="row between">
       <h2>{t('Detections')} <span class="faint">({app.scan.detections.length})</span></h2>
-      {#if visible.some((d) => d.kind !== 'heuristic') && !running}
-        <button class="btn danger sm" onclick={() => quarantine(visible.filter((d) => d.kind !== 'heuristic'))}>
+      {#if visible.some((d) => d.kind !== 'heuristic' && !d.app) && !running}
+        <button class="btn danger sm" onclick={() => quarantine(visible.filter((d) => d.kind !== 'heuristic' && !d.app))}>
           <Icon name="quarantine" size={15} /> {t('Quarantine all malware')}
         </button>
       {/if}
@@ -227,6 +244,8 @@
           </div>
           {#if h}
             <span class="chip {h === 'quarantined' ? 'ok' : 'neutral'}">{h === 'quarantined' ? t('Quarantined') : t('Ignored')}</span>
+          {:else if !running && d.app}
+            <button class="btn sm danger" onclick={() => uninstall(d)}>{t('Uninstall')}</button>
           {:else if !running}
             <button class="btn sm" onclick={() => quarantine([d])}>{t('Quarantine')}</button>
             <button class="btn ghost sm" onclick={() => (app.scan.handled[key(d)] = 'ignored')}>{t('Ignore')}</button>
@@ -239,7 +258,7 @@
 
 <style>
   .head { margin-bottom: 22px; }
-  .kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 16px; }
   .kind {
     display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: pointer; color: inherit; font: inherit;
     transition: border-color 0.15s, transform 0.2s var(--ease), background-color 0.15s;

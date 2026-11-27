@@ -188,3 +188,78 @@ fn app_findings(l: Lang, apps: &[AppInfo]) -> Vec<Finding> {
     });
     out
 }
+
+// ───────────────────────────── Background scan (WorkManager) ─────────────────────────────
+
+/// Interval of the periodic background scan in hours (0 = off).
+pub fn auto_scan_hours(s: &lts_core::config::Settings) -> u64 {
+    match s.schedule.interval {
+        lts_core::config::ScheduleInterval::Off => 0,
+        lts_core::config::ScheduleInterval::Daily => 24,
+        lts_core::config::ScheduleInterval::Weekly => 168,
+    }
+}
+
+/// Schedule or cancel the WorkManager job according to the settings.
+pub fn apply_auto_scan(app: &AppHandle, s: &lts_core::config::Settings, data_dir: &std::path::Path) {
+    let hours = auto_scan_hours(s);
+    let _ = app.android_guard().configure_auto_scan(hours > 0, hours, &data_dir.to_string_lossy());
+}
+
+/// The actual background scan, called from Kotlin without any UI. Returns the
+/// scan summary as JSON.
+fn background_scan(data_dir: PathBuf, paths_json: &str, allow_update: bool) -> String {
+    use lts_core::config::Settings;
+    use lts_core::{history, scanner, update, ScanControl, ScanOptions, ScanProfile, SignatureDb};
+    std::env::set_var("LTS_DATA_DIR", &data_dir);
+    let settings = Settings::load(&data_dir);
+
+    // refresh the signatures if they are older than a day (Kotlin only allows this on Wi-Fi)
+    let db_path = update::db_path(&data_dir);
+    let age = SignatureDb::open(&db_path).map(|d| lts_core::util::now_unix().saturating_sub(d.info().created_unix)).unwrap_or(u64::MAX);
+    if allow_update && settings.auto_update && settings.abuse_ch_auth_key.is_some() && age > 24 * 3600 {
+        let cfg = update::UpdateConfig {
+            data_dir: data_dir.clone(),
+            abuse_ch_auth_key: settings.abuse_ch_auth_key.clone(),
+            clamav_mirror: settings.clamav_mirror.clone(),
+            force_full: false,
+            yara: settings.yara,
+            clamav_pattern_limit: settings.clamav_pattern_limit,
+        };
+        let _ = update::update(&cfg, &|_| {});
+    }
+
+    let paths: Vec<PathBuf> = serde_json::from_str::<Vec<String>>(paths_json).unwrap_or_default().into_iter().map(PathBuf::from).collect();
+    let mut opts = ScanOptions::new(paths);
+    opts.profile = ScanProfile::Eco;
+    opts.heuristics = settings.heuristics;
+    opts.archives = settings.scan_archives;
+    opts.cache_path = Some(data_dir.join("hash.cache"));
+    if settings.yara {
+        opts.yara = lts_core::yara::YaraRules::load(&data_dir, settings.clamav_pattern_limit).map(std::sync::Arc::new);
+    }
+    let db = SignatureDb::open(&db_path).unwrap_or_else(|_| SignatureDb::empty());
+    let summary = scanner::scan(&opts, &db, &ScanControl::new(), &|_| {});
+    history::save(&data_dir, &summary);
+    serde_json::to_string(&summary).unwrap_or_else(|_| "{}".into())
+}
+
+/// JNI entry point: `de.rammeng.lts.androidguard.LtsNative.nativeScan(dataDir, pathsJson, allowUpdate)`.
+#[no_mangle]
+pub extern "system" fn Java_de_rammeng_lts_androidguard_LtsNative_nativeScan<'local>(
+    mut env: jni::JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    data_dir: jni::objects::JString<'local>,
+    paths: jni::objects::JString<'local>,
+    allow_update: jni::sys::jboolean,
+) -> jni::sys::jstring {
+    let args = match (env.get_string(&data_dir), env.get_string(&paths)) {
+        (Ok(d), Ok(p)) => Some((String::from(d), String::from(p))),
+        _ => None,
+    };
+    let json = match args {
+        Some((d, p)) => background_scan(PathBuf::from(d), &p, allow_update != 0),
+        None => r#"{"error":"invalid arguments"}"#.to_owned(),
+    };
+    env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}

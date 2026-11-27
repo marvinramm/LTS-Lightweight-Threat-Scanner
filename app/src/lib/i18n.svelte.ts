@@ -304,6 +304,38 @@ const de: Record<string, string> = {
   'All apps & downloads': 'Alle Apps & Downloads',
   'Also system apps and the Downloads folder.': 'Auch System-Apps und den Download-Ordner.',
   Uninstall: 'Deinstallieren',
+  'Welcome to LTS': 'Willkommen bei LTS',
+  'A few quick steps and LTS is ready. Everything can be changed later in the settings.':
+    'Ein paar kurze Schritte und LTS ist startklar. Alles lässt sich später in den Einstellungen ändern.',
+  'Malware signatures': 'Malware-Signaturen',
+  'LTS uses MalwareBazaar by abuse.ch – over a million known malware samples. abuse.ch requires a free personal key: sign in at auth.abuse.ch (e.g. with GitHub) and copy your Auth-Key.':
+    'LTS nutzt MalwareBazaar von abuse.ch – über eine Million bekannte Schadprogramme. abuse.ch verlangt einen kostenlosen persönlichen Schlüssel: bei auth.abuse.ch anmelden (z. B. per GitHub) und den Auth-Key kopieren.',
+  'Without a key LTS still works with YARA rules, heuristics and the vulnerability check.':
+    'Ohne Key arbeitet LTS trotzdem mit YARA-Regeln, Heuristiken und der Schwachstellenprüfung.',
+  Permissions: 'Berechtigungen',
+  'So LTS can warn you when a background scan finds something.': 'Damit LTS dich warnen kann, wenn ein Hintergrund-Scan etwas findet.',
+  'Background scans': 'Hintergrund-Scans',
+  'Exempt LTS from battery optimisation so automatic scans run reliably.':
+    'LTS von der Akku-Optimierung ausnehmen, damit automatische Scans zuverlässig laufen.',
+  'All files access': 'Zugriff auf alle Dateien',
+  'Only needed to also scan the Downloads folder (APK files, documents).':
+    'Nur nötig, um auch den Download-Ordner zu prüfen (APK-Dateien, Dokumente).',
+  optional: 'optional',
+  Granted: 'Erteilt',
+  Grant: 'Erteilen',
+  'Automatic scans': 'Automatische Scans',
+  'LTS checks your apps in the background with the gentle Eco profile and notifies you about findings.':
+    'LTS prüft deine Apps im Hintergrund mit dem schonenden Eco-Profil und benachrichtigt dich bei Funden.',
+  'LTS scans in the background with the gentle Eco profile and notifies you about findings.':
+    'LTS scannt im Hintergrund mit dem schonenden Eco-Profil und benachrichtigt dich bei Funden.',
+  'Get started': 'Los geht’s',
+  'Background scan of your apps': 'Hintergrund-Scan deiner Apps',
+  'Runs with the gentle Eco profile when the battery is not low; signatures are refreshed on Wi-Fi.':
+    'Läuft im schonenden Eco-Profil, wenn der Akku nicht schwach ist; Signaturen werden im WLAN aktualisiert.',
+  'Welcome screen': 'Begrüßungsbildschirm',
+  'Language, abuse.ch key, permissions and automatic scans in one place.':
+    'Sprache, abuse.ch-Key, Berechtigungen und automatische Scans an einem Ort.',
+  'Show again': 'Erneut anzeigen',
   'Keep Google Play Protect enabled.': 'Lass Google Play Protect aktiv.',
   'LTS checks your apps against threat-intelligence feeds and rules and shows risky settings and permissions. Install apps only from app stores you trust.':
     'LTS prüft deine Apps mit Threat-Intelligence-Feeds und Regeln und zeigt riskante Einstellungen und Berechtigungen. Installiere Apps nur aus App-Stores, denen du vertraust.',

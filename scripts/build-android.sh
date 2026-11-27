@@ -10,6 +10,18 @@ OUT="${OUT:-$PWD/lts-android.apk}"
 cd "$(dirname "$0")/../app"
 
 [ -d src-tauri/gen/android ] || npx tauri android init --ci
+# LTS logo as launcher icon (the generated project starts with the Tauri default icon)
+icons=$(mktemp -d)
+npx tauri icon src-tauri/icons/app-icon.png -o "$icons" > /dev/null
+cp -r "$icons"/android/. src-tauri/gen/android/app/src/main/res/
+# dark background behind the adaptive icon (matches the logo)
+cat > src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="ic_launcher_background">#0B1324</color>
+</resources>
+XML
+rm -rf "$icons"
 npx tauri android build --apk --target aarch64 --ci
 
 unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)

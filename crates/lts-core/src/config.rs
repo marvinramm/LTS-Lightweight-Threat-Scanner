@@ -46,6 +46,8 @@ pub struct Settings {
     pub yara: bool,
     /// Maximum number of ClamAV pattern signatures translated to YARA (0 = none).
     pub clamav_pattern_limit: usize,
+    /// The welcome screen has been completed.
+    pub onboarded: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -102,6 +104,7 @@ impl Default for Settings {
             schedule: Schedule::default(),
             yara: true,
             clamav_pattern_limit: 10_000,
+            onboarded: false,
         }
     }
 }

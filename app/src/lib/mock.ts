@@ -11,9 +11,10 @@ let settings: Settings = {
   profile: 'balanced', max_file_size_mb: 512, heuristics: true, excludes: [], abuse_ch_auth_key: null,
   clamav_mirror: null, auto_update: true, animations: true, auto_install_updates: true, language: 'auto',
   scan_archives: true, scan_processes: true, scan_autostart: true, start_with_system: true, close_to_tray: true,
-  notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 }, yara: true, clamav_pattern_limit: 10000,
+  notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 }, yara: true, clamav_pattern_limit: 10000, onboarded: import.meta.env.VITE_MOCK_WELCOME !== '1',
 };
 let audit: AuditReport | null = null;
+const mockPerms = { notifications: false, battery: false, allFiles: false };
 let lastScan: ScanSummary | null = null;
 let scanning = false;
 let paused = false;
@@ -102,6 +103,9 @@ export function installMock() {
         case 'delete_quarantine': quarantine = quarantine.filter((q) => q.id !== args.id); return r(undefined);
         case 'get_app_update': return r(null);
         case 'get_current_scan': return r(null);
+        case 'android_permissions': return r(String(import.meta.env.VITE_MOCK_PLATFORM).startsWith('android') ? { ...mockPerms } : null);
+        case 'request_permission': mockPerms[args.name as keyof typeof mockPerms] = true; return r(undefined);
+        case 'uninstall_app': return r(undefined);
         case 'list_autostart': return r([
           { location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', name: 'WinUpdateHelper', command: 'powershell.exe -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBi', files: [], suspicious: ['encoded-powershell', 'hidden-window'] },
           { location: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run', name: 'SecurityHealth', command: '%windir%\\system32\\SecurityHealthSystray.exe', files: [], suspicious: [] },

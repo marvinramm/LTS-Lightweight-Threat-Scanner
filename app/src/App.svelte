@@ -11,6 +11,7 @@
   import Quarantine from './views/Quarantine.svelte';
   import Database from './views/Database.svelte';
   import SettingsView from './views/Settings.svelte';
+  import Welcome from './views/Welcome.svelte';
 
   const nav: { id: View; label: string; icon: string }[] = [
     { id: 'dashboard', label: 'Overview', icon: 'dashboard' },
@@ -35,6 +36,9 @@
   );
 </script>
 
+{#if app.settings && !app.settings.onboarded}
+  <Welcome />
+{:else}
 <div class="shell">
   <aside>
     <div class="brand">
@@ -112,14 +116,16 @@
     {/key}
   </main>
 
-  <div class="toasts" aria-live="polite">
+</div>
+{/if}
+
+<div class="toasts" aria-live="polite">
     {#each app.toasts as t (t.id)}
       <div class="toast {t.kind}">
         <Icon name={t.kind === 'ok' ? 'check' : t.kind === 'info' ? 'info' : 'alert'} size={18} />
         <span>{t.text}</span>
       </div>
     {/each}
-  </div>
 </div>
 
 <style>

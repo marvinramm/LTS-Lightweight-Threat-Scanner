@@ -80,4 +80,10 @@
   .item { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
   .info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .info .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  @media (max-width: 640px) {
+    .item { flex-wrap: wrap; padding: 14px; }
+    .info { flex: 1 1 100%; }
+    .item .btn { flex: 1 1 0; }
+  }
 </style>

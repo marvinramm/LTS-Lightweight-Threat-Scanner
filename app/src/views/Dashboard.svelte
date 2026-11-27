@@ -150,4 +150,11 @@
   .tip strong { color: var(--text); }
 
   @media (max-width: 860px) { .hero { flex-direction: column; align-items: flex-start; } }
+  @media (max-width: 640px) {
+    .hero { padding: 20px 18px; gap: 20px; align-items: stretch; }
+    .hero :global(.ring) { align-self: center; }
+    .title { font-size: 20px; }
+    .actions .btn { flex: 1 1 100%; }
+    .stat strong { font-size: 18px; }
+  }
 </style>

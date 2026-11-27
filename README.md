@@ -98,7 +98,7 @@ All checks are read-only – nothing is changed, and no PowerShell is spawned.
 ### Windows
 
 Download **`LTS_<version>_x64-setup.exe`** from the [latest release](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/releases/latest)
-and run it (per-user install, no admin rights needed). An `.msi` is available as well.
+and run it (per-user install, no admin rights needed).
 
 The app then keeps itself up to date: it checks for new releases at start-up and every 6 hours and installs
 them automatically (can be turned off under *Settings → Updates*). Updates are only installed if their
@@ -116,6 +116,9 @@ with tray icon, autostart, scheduled scans and automatic updates (AppImage).
 
 Install `LTS_<version>_android-arm64.apk` from the latest release (allow installing from your browser/file manager once).
 LTS needs to see all installed apps to check them; nothing leaves the device except the signature downloads.
+On first start a welcome screen asks for the optional permissions (notifications, background scans, Downloads access).
+The automatic background scan (daily/weekly, WorkManager) checks all your apps with the Eco profile even when LTS is closed,
+refreshes the signatures on Wi-Fi and notifies you about findings.
 
 ### Servers, NAS, Unraid
 
@@ -189,7 +192,7 @@ Tauri uses the operating system's WebView instead of bundling Chromium (Electron
 
 - [x] Windows: scan engine, audit, quarantine, desktop app
 - [x] Linux: desktop app (AppImage/.deb) and audit (SSH, firewall, ASLR, updates, …)
-- [x] Android: APK scan of installed apps, permission and device audit
+- [x] Android: APK scan of installed apps, permission and device audit, background auto-scan, welcome screen
 - [x] Automatic, signed app updates & CLI self-update
 - [x] Server CLI: static binary, Docker image, webhooks, Prometheus, systemd timers
 - [x] YARA rules (boreal) and ClamAV pattern signatures (`.ndb`/`.ldb`)
@@ -198,7 +201,6 @@ Tauri uses the operating system's WebView instead of bundling Chromium (Electron
 - [x] Deep scan: archives, running programs, autostart entries
 - [x] English & German UI
 - [ ] NVD version-range matching (needs reliable CPE mapping of installed programs)
-- [ ] Android: scheduled background scans (WorkManager)
 
 ## Releasing
 

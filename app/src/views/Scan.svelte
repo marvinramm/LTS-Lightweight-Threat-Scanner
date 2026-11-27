@@ -303,6 +303,18 @@
   .det .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .inner { color: var(--warn); }
 
+  @media (max-width: 640px) {
+    .live { padding: 18px; gap: 20px; }
+    .live :global(.radar) { width: min(240px, 100%); }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .setup { gap: 14px; }
+    .setup .btn.lg { width: 100%; }
+    .list li { flex-wrap: wrap; }
+    .det { flex: 1 1 calc(100% - 100px); }
+    .result { align-items: flex-start; }
+    .head { flex-wrap: wrap; gap: 12px; }
+  }
+
   @media (max-width: 1000px) {
     .live { flex-direction: column; }
     .kinds, .deep-grid { grid-template-columns: 1fr; }

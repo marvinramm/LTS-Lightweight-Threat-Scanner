@@ -62,6 +62,16 @@ lts status --prometheus > /var/lib/node_exporter/textfile/lts.prom
 Metrics: `lts_signatures`, `lts_database_age_seconds`, `lts_yara_rules`, `lts_last_scan_timestamp_seconds`,
 `lts_last_scan_duration_seconds`, `lts_last_scan_files`, `lts_last_scan_detections`, `lts_last_scan_malware`.
 
+## Network check
+
+```bash
+lts netscan            # Wi-Fi (nmcli), devices in the own /24 with open services, router, ARP spoofing
+lts netscan --json     # for scripts; exit code 1 if something critical was found
+```
+
+Only the server's own subnet is probed (short TCP connects, no raw packets). Run it only in networks you
+operate.
+
 ## Useful options
 
 | Option | Purpose |

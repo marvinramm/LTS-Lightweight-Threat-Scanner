@@ -8,6 +8,7 @@
   import Dashboard from './views/Dashboard.svelte';
   import Scan from './views/Scan.svelte';
   import Audit from './views/Audit.svelte';
+  import Network from './views/Network.svelte';
   import Quarantine from './views/Quarantine.svelte';
   import Database from './views/Database.svelte';
   import SettingsView from './views/Settings.svelte';
@@ -17,6 +18,7 @@
     { id: 'dashboard', label: 'Overview', icon: 'dashboard' },
     { id: 'scan', label: 'Scan', icon: 'scan' },
     { id: 'audit', label: 'Vulnerabilities', icon: 'audit' },
+    { id: 'network', label: 'Network', icon: 'wifi' },
     { id: 'quarantine', label: 'Quarantine', icon: 'quarantine' },
     { id: 'database', label: 'Database', icon: 'database' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
@@ -54,7 +56,7 @@
         <button class="nav-item" class:active={app.view === n.id} onclick={() => go(n.id)} title={t(n.label)}>
           <Icon name={n.icon} />
           <span class="label">{t(n.label)}</span>
-          {#if n.id === 'scan' && app.scan.running}
+          {#if (n.id === 'scan' && app.scan.running) || (n.id === 'network' && app.net.running)}
             <span class="live" aria-label={t('Scan running')}></span>
           {:else if n.id === 'quarantine' && app.overview?.quarantine_count}
             <span class="count">{app.overview.quarantine_count}</span>
@@ -108,6 +110,7 @@
         {#if app.view === 'dashboard'}<Dashboard />
         {:else if app.view === 'scan'}<Scan />
         {:else if app.view === 'audit'}<Audit />
+        {:else if app.view === 'network'}<Network />
         {:else if app.view === 'quarantine'}<Quarantine />
         {:else if app.view === 'database'}<Database />
         {:else}<SettingsView />
@@ -209,7 +212,10 @@
     nav { flex-direction: row; width: 100%; justify-content: space-around; }
     .nav-item { flex-direction: column; height: 52px; gap: 3px; padding: 0 2px; font-size: 10px; flex: 1 1 0; min-width: 0; justify-content: center; }
     .count { position: absolute; top: 2px; left: 55%; margin: 0; min-width: 16px; height: 16px; font-size: 10px; display: grid !important; }
-    .nav-item .label { display: block !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    /* 7 tabs: only the active one is labelled */
+    .nav-item .label { display: none !important; }
+    .nav-item.active { flex-grow: 1.8; }
+    .nav-item.active .label { display: block !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
     .nav-item.active::before { left: 20%; right: 20%; top: -6px; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px; }
     main { padding: 18px 16px 24px; padding-top: calc(18px + env(safe-area-inset-top)); }
     .toasts { left: 12px; right: 12px; bottom: 76px; }

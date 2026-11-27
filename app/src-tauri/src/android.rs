@@ -263,3 +263,66 @@ pub extern "system" fn Java_de_rammeng_lts_androidguard_LtsNative_nativeScan<'lo
     };
     env.new_string(json).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
+
+/// Network and Wi-Fi state from the Android APIs (blocking – call off the main thread).
+pub fn network(app: &AppHandle, l: Lang) -> (Option<lts_core::netscan::LocalNet>, lts_core::netscan::WifiInfo) {
+    use lts_core::netscan::{security_from_caps, LocalNet, Security, WifiInfo, WifiNetwork};
+    let Ok(s) = app.android_guard().wifi() else { return (None, WifiInfo::default()) };
+    let lan = s.ip.as_deref().and_then(|ip| ip.parse().ok()).map(|ip| LocalNet {
+        interface: s.interface.clone(),
+        ip: Some(ip),
+        prefix: s.prefix,
+        gateway: s.gateway.as_deref().and_then(|g| g.parse().ok()),
+        gateway_mac: None,
+        dns: s.dns.iter().filter_map(|d| d.parse().ok()).collect(),
+        wireless: s.wireless,
+    });
+    // dBm → 0–100 % (as Windows does: -100 dBm = 0 %, -50 dBm = 100 %)
+    let quality = |rssi: i32| ((rssi + 100) * 2).clamp(0, 100) as u8;
+    let channel = |f: u32| match f {
+        2412..=2472 => Some((f - 2407) / 5),
+        2484 => Some(14),
+        5000..=5895 => Some((f - 5000) / 5),
+        5955..=7115 => Some((f - 5950) / 5),
+        _ => None,
+    };
+    let convert = |n: &tauri_plugin_android_guard::WifiNet| {
+        let from_caps = (!n.capabilities.is_empty()).then(|| security_from_caps(&n.capabilities));
+        let security = match n.security_type {
+            Some(0) => Security::Open,
+            Some(1) => Security::Wep,
+            // PSK covers WPA and WPA2 – the scan result tells them apart
+            Some(2) => from_caps.filter(|s| matches!(s, Security::Wpa | Security::Wpa2 | Security::Wpa3)).unwrap_or(Security::Wpa2),
+            Some(3 | 5 | 9 | 10 | 11 | 12) => Security::Enterprise,
+            Some(4 | 13) => Security::Wpa3,
+            Some(6) => Security::Owe,
+            _ => from_caps.unwrap_or(Security::Unknown),
+        };
+        WifiNetwork {
+            ssid: n.ssid.clone(),
+            bssid: Some(n.bssid.to_lowercase()).filter(|b| !b.is_empty()),
+            security,
+            signal: Some(quality(n.rssi)),
+            channel: channel(n.frequency),
+        }
+    };
+    let mut wifi = WifiInfo {
+        connected: s.connected.as_ref().map(convert),
+        nearby: s.nearby.iter().map(convert).collect(),
+        note: None,
+    };
+    if !s.location_permission {
+        wifi.note = Some(tr!(l, "Allow location access – Android only shows Wi-Fi names and nearby networks with it.",
+            "Standortzugriff erlauben – Android zeigt WLAN-Namen und Netze in der Nähe nur damit an.").into());
+    } else if !s.location_enabled {
+        wifi.note = Some(tr!(l, "Turn on location – Android only shows Wi-Fi details while it is on.",
+            "Standort einschalten – Android zeigt WLAN-Details nur, solange er aktiv ist.").into());
+    } else if !s.wireless {
+        wifi.note = Some(tr!(l, "Not connected to a Wi-Fi network", "Nicht mit einem WLAN verbunden").into());
+    }
+    // without location the SSID is hidden – the security check would be meaningless
+    if wifi.connected.as_ref().is_some_and(|c| c.ssid.is_empty() && c.security == Security::Unknown) {
+        wifi.connected = None;
+    }
+    (lan, wifi)
+}

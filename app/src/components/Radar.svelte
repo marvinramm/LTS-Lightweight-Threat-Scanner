@@ -3,7 +3,8 @@
   // transform/opacity only → runs entirely on the compositor thread.
   import type { Snippet } from 'svelte';
 
-  let { active = true, paused = false, blips = 0, children }: { active?: boolean; paused?: boolean; blips?: number; children?: Snippet } = $props();
+  // tone: 'danger' for detections, 'accent' for neutral finds (e.g. network devices)
+  let { active = true, paused = false, blips = 0, tone = 'danger', children }: { active?: boolean; paused?: boolean; blips?: number; tone?: 'danger' | 'accent'; children?: Snippet } = $props();
 
   // deterministic "random" positions for detection markers
   const pos = (i: number) => {
@@ -23,7 +24,7 @@
   {/if}
   {#each { length: shown } as _, i}
     {@const p = pos(i)}
-    <span class="blip" style:left="{p.x}%" style:top="{p.y}%"></span>
+    <span class="blip {tone}" style:left="{p.x}%" style:top="{p.y}%"></span>
   {/each}
   <div class="content">{@render children?.()}</div>
 </div>
@@ -59,6 +60,7 @@
     background: var(--danger); box-shadow: 0 0 12px var(--danger);
     animation: pop 0.4s var(--ease) both;
   }
+  .blip.accent { background: var(--accent); box-shadow: 0 0 12px var(--accent); }
   .content {
     position: absolute; left: 50%; top: 50%; width: 52%; height: 52%; transform: translate(-50%, -50%);
     border-radius: 50%; display: grid; place-content: center; text-align: center; z-index: 1;

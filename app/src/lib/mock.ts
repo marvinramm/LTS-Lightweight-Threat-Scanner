@@ -14,7 +14,7 @@ let settings: Settings = {
   notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 }, yara: true, clamav_pattern_limit: 10000, onboarded: import.meta.env.VITE_MOCK_WELCOME !== '1',
 };
 let audit: AuditReport | null = null;
-const mockPerms = { notifications: false, battery: false, allFiles: false };
+const mockPerms = { notifications: false, battery: false, allFiles: false, location: false };
 let lastScan: ScanSummary | null = null;
 let scanning = false;
 let paused = false;
@@ -27,6 +27,55 @@ const detections: Detection[] = [
   { path: 'C:\\Users\\Max\\Downloads\\Invoice_2026-11.pdf.exe', name: 'Heuristic.Masquerade.DoubleExtension', kind: 'heuristic', sha256: null, size: 812_032, reason: 'Executable disguised as a document using a double file extension', archive_entry: null },
   { path: 'C:\\Users\\Max\\Downloads\\Lieferschein.zip', name: 'AgentTesla (MalwareBazaar)', kind: 'signature', sha256: 'c0ffee', size: 1_204_224, reason: null, archive_entry: 'Lieferschein_0412.exe' },
 ];
+
+async function netscan() {
+  const steps: [string, number][] = [['discover', 1265], ['services', 270], ['names', 10]];
+  for (const [phase, total] of steps) {
+    for (let i = 1; i <= 5; i++) {
+      await new Promise((res) => setTimeout(res, 350));
+      emit('netscan-progress', { phase, done: Math.round((total * i) / 5), total, devices: 10 });
+    }
+  }
+  const dev = (ip: string, hostname: string | null, mac: string, ports: [number, string][], extra: object = {}) => ({ ip, hostname, mac, services: ports.map(([port, name]) => ({ port, name })), is_gateway: false, is_self: false, upnp: null, ...extra });
+  const de = navigator.language.startsWith('de') && settings.language !== 'en';
+  const f = (id: string, category: string, title: string, status: string, severity: string, detail: string, remediation: string | null = null) => ({ id, category, title, status, severity, detail, remediation });
+  return {
+    lan: { interface: 'WLAN', ip: '192.168.178.42', prefix: 24, gateway: '192.168.178.1', gateway_mac: '3c:a6:2f:11:22:33', dns: ['192.168.178.1'], wireless: true },
+    wifi: { connected: { ssid: 'FRITZ!Box 7590 XY', bssid: '3c:a6:2f:11:22:34', security: 'wpa2', signal: 78, channel: 44 }, nearby: [
+      { ssid: 'FRITZ!Box 7590 XY', bssid: '3c:a6:2f:11:22:34', security: 'wpa2', signal: 78, channel: 44 },
+      { ssid: 'FRITZ!Box 7590 XY', bssid: 'de:ad:be:ef:00:01', security: 'open', signal: 51, channel: 6 },
+      { ssid: 'Telekom_FON', bssid: null, security: 'open', signal: 34, channel: 1 },
+      { ssid: 'Vodafone-8C21', bssid: null, security: 'wpa3', signal: 22, channel: 36 },
+    ], note: null },
+    devices: [
+      dev('192.168.178.1', 'fritz.box', '3c:a6:2f:11:22:33', [[53, 'DNS'], [80, 'HTTP'], [443, 'HTTPS'], [49152, 'UPnP']], { is_gateway: true, upnp: 'IGD FRITZ!Box 7590 UPnP/1.0' }),
+      dev('192.168.178.20', 'nas', '00:11:32:aa:bb:cc', [[22, 'SSH'], [80, 'HTTP'], [445, 'SMB'], [5000, 'UPnP/HTTP']]),
+      dev('192.168.178.31', 'ipcam-garten', 'a0:9f:10:12:34:56', [[23, 'Telnet'], [80, 'HTTP'], [554, 'RTSP']]),
+      dev('192.168.178.35', 'hp-laserjet', '9c:8e:99:01:02:03', [[80, 'HTTP'], [631, 'IPP'], [9100, 'Printer']]),
+      dev('192.168.178.42', null, '', [], { is_self: true, mac: null }),
+      dev('192.168.178.50', 'iphone-anna', '6a:11:22:33:44:55', [[62078, 'iOS sync']]),
+      dev('192.168.178.61', null, 'b8:27:eb:99:88:77', [[1883, 'MQTT'], [8080, 'HTTP-Alt']]),
+    ],
+    findings: de ? [
+      f('evil-twin', 'Wi-Fi', 'Netz mit gleichem Namen, aber anderer Verschlüsselung', 'fail', 'high', 'Neben „FRITZ!Box 7590 XY“ (WPA2) gibt es: de:ad:be:ef:00:01 (open). Typisch für einen „bösen Zwilling“, der Geräte in ein gefälschtes Netz lockt.', 'Nicht mit dem Duplikat verbinden. Ist es kein eigener Repeater: WLAN-Passwort ändern und Router prüfen.'),
+      f('lan-23', 'Netzwerk', 'Telnet (unverschlüsselter Fernzugang) im Netzwerk', 'warn', 'high', 'Erreichbar auf Port 23: ipcam-garten (192.168.178.31)', 'Dienst abschalten, wenn er nicht gebraucht wird, sonst mit starkem Passwort/TLS absichern und das Gerät aktuell halten. Kameras: Standardpasswort ändern.'),
+      f('router-upnp', 'Netzwerk', 'UPnP-Portfreigaben am Router aktiv', 'warn', 'medium', 'Jedes Gerät im Netz – auch Schadsoftware – kann ungefragt Ports ins Internet öffnen.', 'UPnP/„automatische Portfreigabe“ im Router deaktivieren, sofern keine Konsole oder App es wirklich braucht.'),
+      f('lan-1883', 'Netzwerk', 'MQTT ohne TLS (Smart Home) im Netzwerk', 'warn', 'low', 'Erreichbar auf Port 1883: 192.168.178.61'),
+      f('lan-devices', 'Netzwerk', 'Geräte im Netzwerk', 'info', 'info', '6 Gerät(e) in 192.168.178.42/24 gefunden – prüfe, ob du alle kennst.'),
+      f('open-nearby', 'Wi-Fi', 'Offene WLANs in der Nähe', 'info', 'low', 'FRITZ!Box 7590 XY, Telekom_FON – ohne VPN besser nicht verbinden.'),
+      f('arp-spoof', 'Netzwerk', 'Keine Hinweise auf ARP-Spoofing', 'pass', 'critical', 'Die Hardware-Adresse des Routers 3c:a6:2f:11:22:33 gehört nur dem Router.'),
+      f('wifi-security', 'Wi-Fi', 'WLAN mit WPA2 verschlüsselt', 'pass', 'high', '„FRITZ!Box 7590 XY“ ist verschlüsselt. WPA3 wäre noch besser, wenn alle Geräte es unterstützen.'),
+    ] : [
+      f('evil-twin', 'Wi-Fi', 'Network with the same name but different encryption', 'fail', 'high', 'Next to "FRITZ!Box 7590 XY" (WPA2) there is: de:ad:be:ef:00:01 (open). This is typical for an "evil twin" that lures devices into a fake network.', "Don't connect to the duplicate. If it isn't your own repeater, change your Wi-Fi password and check the router."),
+      f('lan-23', 'Network', 'Telnet (unencrypted remote login) in the network', 'warn', 'high', 'Reachable on port 23: ipcam-garten (192.168.178.31)', 'Disable the service if it isn\'t needed. Cameras: change the default password.'),
+      f('router-upnp', 'Network', 'UPnP port forwarding enabled on the router', 'warn', 'medium', 'Every device in the network – including malware – can open ports to the internet without asking.'),
+      f('lan-devices', 'Network', 'Devices in the network', 'info', 'info', '6 device(s) found in 192.168.178.42/24 – check that you know all of them.'),
+      f('arp-spoof', 'Network', 'No signs of ARP spoofing', 'pass', 'critical', "The router's hardware address 3c:a6:2f:11:22:33 belongs only to the router."),
+      f('wifi-security', 'Wi-Fi', 'Wi-Fi encrypted with WPA2', 'pass', 'high', '"FRITZ!Box 7590 XY" is encrypted.'),
+    ],
+    score: 71, hosts_probed: 253, duration_ms: 6420, timestamp_unix: now(),
+  };
+}
 
 function auditReport(): AuditReport {
   const f = (id: string, category: string, title: string, status: any, severity: any, detail: string, remediation: string | null = null) => ({ id, category, title, status, severity, detail, remediation });
@@ -93,6 +142,9 @@ export function installMock() {
         case 'get_settings': return r(structuredClone(settings));
         case 'save_settings': settings = args.settings; return r(undefined);
         case 'get_last_audit': return r(audit);
+        case 'get_last_netscan': return r(null);
+        case 'cancel_netscan': return r(undefined);
+        case 'run_netscan': return r(await netscan());
         case 'run_audit': audit = auditReport(); return r(audit);
         case 'start_scan': runScan(args.kind); return r(undefined);
         case 'control_scan': if (args.action === 'pause') paused = true; else if (args.action === 'resume') paused = false; else { cancelled = true; paused = false; } return r(undefined);

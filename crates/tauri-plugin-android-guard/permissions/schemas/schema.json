@@ -367,6 +367,18 @@
           "markdownDescription": "Denies the uninstall command without any pre-configured scope."
         },
         {
+          "description": "Enables the wifi command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-wifi",
+          "markdownDescription": "Enables the wifi command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the wifi command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-wifi",
+          "markdownDescription": "Denies the wifi command without any pre-configured scope."
+        },
+        {
           "description": "No permissions are exposed to the web view – the plugin is used from Rust only.",
           "type": "string",
           "const": "default",

@@ -23,6 +23,7 @@ Windows · Linux · Android · servers & NAS
 | 🔍 **Malware scan** | Matches files by SHA-256/MD5 against up-to-date threat-intelligence databases (MalwareBazaar, ClamAV, custom lists) |
 | 🧩 **YARA rules** | Recognises malware families by their patterns – also modified variants no hash list knows yet (YARA Forge, own rules, ClamAV patterns) |
 | 🛡️ **Vulnerability audit** | Checks 15+ Windows hardening settings, installed software against actively exploited vulnerabilities (CISA KEV) and CVE rules, open ports and the hosts file |
+| 📶 **Network & Wi-Fi check** | Wi-Fi encryption (open/WEP/WPA/WPA2/WPA3), "evil twin" networks with your Wi-Fi's name, open networks nearby, every device in your network with its open services (Telnet, FTP, unprotected databases, VNC/RDP, cameras, MQTT), router weaknesses (Telnet, UPnP, HTTP-only admin page) and signs of ARP spoofing |
 | 📱 **Android** | Checks the APK of every installed app, flags banking-trojan patterns (sideloaded apps reading SMS, accessibility abuse, device admins) and device security (patch level, screen lock, encryption, USB debugging) |
 | 🔬 **Deep scan** | Looks inside archives (ZIP, JAR, APK, Office), checks running programs and everything that starts automatically |
 | 🎭 **Heuristics** | Detects masquerading tricks such as `Invoice.pdf.exe` or reversed file extensions (RTLO) – also inside archives |
@@ -150,6 +151,7 @@ lts scan [PATHS] [--full] [--deep | --archives --processes --autostart] [--no-ya
          [--profile eco|balanced|turbo] [--one-file-system] [--exclude PATH] [--max-size MB]
          [--quarantine] [--quiet] [--report FILE] [--webhook URL --webhook-format ntfy|gotify|discord|slack|generic]
 lts audit [--json]
+lts netscan [--json]          # Wi-Fi & local network check (alias: lts wifi)
 lts autostart [--json]
 lts update [--full] [--if-older-than HOURS]
 lts status [--json | --prometheus]
@@ -184,6 +186,7 @@ Tauri uses the operating system's WebView instead of bundling Chromium (Electron
 - **Signatures and rules only find what is already known.** YARA rules catch variants of known families, but genuinely new malware is better handled by real-time protection with behavioural analysis (Defender, Play Protect).
 - **CISA KEV has no version ranges** – a listed program may already be patched; the audit therefore only *warns*.
 - **Android:** apps can't remove other apps silently – LTS opens the system uninstall dialog. Scanning the Downloads folder needs the storage permission.
+- **Network check:** only the own subnet (at most a /24) is scanned with short TCP connection attempts – no raw packets, no admin rights. Devices that block every port may only show up via the ARP table. Scan only networks you own or are allowed to test. On Android, Wi-Fi names and nearby networks need location access (Android's rule), and the ARP table is not readable there, so the ARP spoofing check is desktop-only.
 - **No real-time protection** – LTS scans on demand. This is intentional: two real-time scanners at once cause conflicts.
 - Without administrator rights, protected system folders are skipped.
 - The installer is not code-signed (yet) → Windows SmartScreen warns on first launch.
@@ -197,6 +200,7 @@ Tauri uses the operating system's WebView instead of bundling Chromium (Electron
 - [x] Server CLI: static binary, Docker image, webhooks, Prometheus, systemd timers
 - [x] YARA rules (boreal) and ClamAV pattern signatures (`.ndb`/`.ldb`)
 - [x] Installed software vs. CISA Known Exploited Vulnerabilities
+- [x] Network & Wi-Fi check (encryption, evil twins, devices and services, router, ARP spoofing)
 - [x] Scheduled scans, tray icon, start with the system
 - [x] Deep scan: archives, running programs, autostart entries
 - [x] English & German UI

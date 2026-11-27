@@ -166,4 +166,30 @@ Denies the uninstall command without any pre-configured scope.
 
 </td>
 </tr>
+
+<tr>
+<td>
+
+`android-guard:allow-wifi`
+
+</td>
+<td>
+
+Enables the wifi command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-wifi`
+
+</td>
+<td>
+
+Denies the wifi command without any pre-configured scope.
+
+</td>
+</tr>
 </table>

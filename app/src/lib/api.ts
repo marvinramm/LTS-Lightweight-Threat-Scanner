@@ -126,6 +126,45 @@ export interface AndroidPermissions {
   notifications: boolean;
   allFiles: boolean;
   battery: boolean;
+  location: boolean;
+}
+
+export type WifiSecurity = 'open' | 'wep' | 'wpa' | 'wpa2' | 'wpa3' | 'owe' | 'enterprise' | 'unknown';
+
+export interface WifiNetwork {
+  ssid: string;
+  bssid: string | null;
+  security: WifiSecurity;
+  signal: number | null;
+  channel: number | null;
+}
+
+export interface NetDevice {
+  ip: string;
+  hostname: string | null;
+  mac: string | null;
+  services: { port: number; name: string }[];
+  is_gateway: boolean;
+  is_self: boolean;
+  upnp: string | null;
+}
+
+export interface NetReport {
+  lan: { interface: string; ip: string | null; prefix: number; gateway: string | null; gateway_mac: string | null; dns: string[]; wireless: boolean } | null;
+  wifi: { connected: WifiNetwork | null; nearby: WifiNetwork[]; note: string | null };
+  devices: NetDevice[];
+  findings: Finding[];
+  score: number;
+  hosts_probed: number;
+  duration_ms: number;
+  timestamp_unix: number;
+}
+
+export interface NetProgress {
+  phase: 'discover' | 'services' | 'names';
+  done: number;
+  total: number;
+  devices: number;
 }
 
 export interface AutostartEntry {
@@ -219,5 +258,8 @@ export const api = {
   autostart: () => backend.invoke<AutostartEntry[]>('list_autostart'),
   uninstallApp: (pkg: string) => backend.invoke<void>('uninstall_app', { package: pkg }),
   androidPermissions: () => backend.invoke<AndroidPermissions | null>('android_permissions'),
-  requestPermission: (name: keyof AndroidPermissions) => backend.invoke<void>('request_permission', { name }),
+  runNetscan: () => backend.invoke<NetReport>('run_netscan'),
+  cancelNetscan: () => backend.invoke<void>('cancel_netscan'),
+  lastNetscan: () => backend.invoke<NetReport | null>('get_last_netscan'),
+  requestPermission: (name: keyof AndroidPermissions | 'locationSettings') => backend.invoke<void>('request_permission', { name }),
 };

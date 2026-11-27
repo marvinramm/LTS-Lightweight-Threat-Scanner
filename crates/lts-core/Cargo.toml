@@ -27,6 +27,7 @@ tar = { version = "0.4", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 netstat2 = "0.11"
 sys-locale = "0.3"
+dns-lookup = "4"
 boreal = { version = "1.4", default-features = false, features = ["hash", "object", "memmap"] }
 ureq = { version = "2", optional = true }
 
@@ -34,6 +35,8 @@ ureq = { version = "2", optional = true }
 # the bundled Mozilla roots are used instead).
 [target.'cfg(not(target_os = "android"))'.dependencies]
 ureq = { version = "2", optional = true, features = ["native-certs"] }
+# Android gets the network data from the app (netdev needs an initialised Android context there)
+netdev = "0.48"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -45,6 +48,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Threading",
   "Win32_Storage_FileSystem",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_NetworkManagement_WiFi",
 ] }
 
 [dev-dependencies]

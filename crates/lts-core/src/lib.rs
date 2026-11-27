@@ -20,6 +20,7 @@ pub mod heuristics;
 pub mod history;
 pub mod import;
 pub mod lang;
+pub mod netscan;
 pub mod paths;
 pub mod priority;
 pub mod processes;

@@ -81,6 +81,7 @@ pub fn full_scan_roots() -> Vec<PathBuf> {
 /// Directories that are always skipped while scanning
 /// (virtual file systems, swap, our own quarantine).
 pub fn default_excludes() -> Vec<PathBuf> {
+    #[allow(unused_mut)] // nothing is added on Android
     let mut v = vec![data_dir().join("quarantine")];
     #[cfg(target_os = "linux")]
     v.extend(

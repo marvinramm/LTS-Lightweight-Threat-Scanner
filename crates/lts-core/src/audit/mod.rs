@@ -4,6 +4,9 @@
 //! spawn heavy helper processes such as PowerShell – a full audit typically
 //! takes well under a second. Texts are produced in English or German.
 
+// on Android the desktop-only checks are compiled out
+#![cfg_attr(target_os = "android", allow(dead_code))]
+
 use crate::lang::Lang;
 use crate::tr;
 use serde::Serialize;
@@ -84,7 +87,8 @@ pub fn run(l: Lang, data_dir: &std::path::Path) -> AuditReport {
     windows::checks(l, data_dir, &mut findings);
     #[cfg(target_os = "linux")]
     linux::checks(l, &mut findings);
-    #[cfg(not(any(windows, target_os = "linux")))]
+    // (Android findings come from the app, which can query the Android APIs)
+    #[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
     findings.push(Finding::new(
         "platform",
         "System",
@@ -96,9 +100,12 @@ pub fn run(l: Lang, data_dir: &std::path::Path) -> AuditReport {
             format!("Für {} sind bisher nur die plattformübergreifenden Prüfungen verfügbar.", std::env::consts::OS)),
     ));
 
-    findings.push(check_persistence(l, &crate::autostart::entries()));
-    findings.push(check_hosts_file(l));
-    findings.extend(check_listening_ports(l));
+    #[cfg(not(target_os = "android"))]
+    {
+        findings.push(check_persistence(l, &crate::autostart::entries()));
+        findings.push(check_hosts_file(l));
+        findings.extend(check_listening_ports(l));
+    }
 
     // most critical findings first
     findings.sort_by(|a, b| rank(b).cmp(&rank(a)).then(a.category.cmp(b.category)));

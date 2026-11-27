@@ -1,13 +1,13 @@
 <script lang="ts">
   import Icon from '../lib/Icon.svelte';
   import ScoreRing from '../components/ScoreRing.svelte';
-  import { app, go, runAudit, startScan, updateDb } from '../lib/store.svelte';
+  import { app, go, platform, runAudit, startScan, updateDb } from '../lib/store.svelte';
   import { ago, bytes, num } from '../lib/format';
   import { t } from '../lib/i18n.svelte';
 
   const o = $derived(app.overview);
   const sigs = $derived(o ? o.db.sha256_count + o.db.md5_count : 0);
-  const lastThreats = $derived(o?.last_scan?.detections.filter((d) => d.kind === 'signature').length ?? 0);
+  const lastThreats = $derived(o?.last_scan?.detections.filter((d) => d.kind === 'signature' || d.kind === 'rule').length ?? 0);
 
   const status = $derived.by(() => {
     if (!o) return { tone: 'neutral', title: t('Loading …'), text: '' };
@@ -107,8 +107,13 @@
 <section class="card tip enter">
   <Icon name="info" />
   <p class="muted small">
-    <strong>{t('LTS complements your antivirus instead of replacing it.')}</strong>
-    {t("Keep Microsoft Defender (or another real-time protection) enabled. LTS is a lightweight second-opinion scanner with its own threat-intelligence feeds and shows you vulnerabilities that antivirus products don't report.")}
+    {#if platform.android}
+      <strong>{t('Keep Google Play Protect enabled.')}</strong>
+      {t('LTS checks your apps against threat-intelligence feeds and rules and shows risky settings and permissions. Install apps only from app stores you trust.')}
+    {:else}
+      <strong>{t('LTS complements your antivirus instead of replacing it.')}</strong>
+      {t("Keep Microsoft Defender (or another real-time protection) enabled. LTS is a lightweight second-opinion scanner with its own threat-intelligence feeds and shows you vulnerabilities that antivirus products don't report.")}
+    {/if}
   </p>
 </section>
 

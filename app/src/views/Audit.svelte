@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from '../lib/Icon.svelte';
   import ScoreRing from '../components/ScoreRing.svelte';
-  import { app, runAudit, toast } from '../lib/store.svelte';
+  import { app, platform, runAudit, toast } from '../lib/store.svelte';
   import { dateTime, severityLabel } from '../lib/format';
   import { t } from '../lib/i18n.svelte';
   import { api, type AutostartEntry, type Finding } from '../lib/api';
@@ -99,6 +99,7 @@
   {/key}
 {/if}
 
+{#if !platform.android}
 <section class="card autostart">
   <div class="row between">
     <div>
@@ -133,6 +134,7 @@
     </ul>
   {/if}
 </section>
+{/if}
 
 <style>
   .head { margin-bottom: 22px; }

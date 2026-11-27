@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lts-core", "crates/lts-cli", "app/src-tauri"]
+members = ["crates/lts-core", "crates/lts-cli", "crates/tauri-plugin-android-guard", "app/src-tauri"]
 
 [workspace.package]
 version = "0.2.1"

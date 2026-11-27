@@ -3,7 +3,7 @@
   import { open } from '@tauri-apps/plugin-dialog';
   import Icon from '../lib/Icon.svelte';
   import { api, type Paths } from '../lib/api';
-  import { app, go, updateDb } from '../lib/store.svelte';
+  import { app, go, platform, updateDb } from '../lib/store.svelte';
   import { ago, bytes, dateTime, num } from '../lib/format';
   import { t } from '../lib/i18n.svelte';
 
@@ -29,7 +29,9 @@
     <p class="muted">{t('Up-to-date malware signatures from public threat-intelligence sources')}</p>
   </div>
   <div class="row">
-    <button class="btn" onclick={importFile} disabled={app.update.running}><Icon name="upload" /> {t('Import custom file')}</button>
+    {#if !platform.android}
+      <button class="btn" onclick={importFile} disabled={app.update.running}><Icon name="upload" /> {t('Import custom file')}</button>
+    {/if}
     <button class="btn primary" onclick={() => updateDb()} disabled={app.update.running || app.scan.running}>
       {#if app.update.running}<span class="spinner"></span> {t('Updating …')}{:else}<Icon name="download" /> {t('Update now')}{/if}
     </button>
@@ -66,7 +68,7 @@
 
 <section class="grid-4 stagger">
   <div class="card stat" style="--i:0"><span class="k">{t('Total signatures')}</span><strong>{num(total)}</strong></div>
-  <div class="card stat" style="--i:1"><span class="k">SHA-256 / MD5</span><strong>{num(db?.sha256_count ?? 0)} <span class="faint">/ {num(db?.md5_count ?? 0)}</span></strong></div>
+  <div class="card stat" style="--i:1"><span class="k">{t('YARA rules')}</span><strong>{num(app.overview?.yara.rules ?? 0)}</strong><span class="faint small">{app.settings?.yara === false ? t('Off') : t('patterns, not just hashes')}</span></div>
   <div class="card stat" style="--i:2"><span class="k">{t('Last update')}</span><strong>{total ? ago(db?.created_unix ?? 0) : '–'}</strong><span class="faint small">{total ? dateTime(db?.created_unix ?? 0) : ''}</span></div>
   <div class="card stat" style="--i:3"><span class="k">{t('Size on disk')}</span><strong>{bytes(db?.file_size ?? 0)}</strong><span class="faint small">{t('≈{size} of it in RAM', { size: bytes(Math.ceil(total * 1.5)) })}</span></div>
 </section>
@@ -90,9 +92,17 @@
     <p class="muted small">{t('Hash signatures of the open-source ClamAV engine. Via a private mirror (e.g. cvdupdate) or by importing main.cvd/daily.cvd.')}</p>
   </div>
   <div class="card src" style="--i:2">
+    <div class="row between"><h3>YARA Forge</h3><span class="chip {app.settings?.yara === false ? 'neutral' : 'ok'}">{app.settings?.yara === false ? t('Off') : t('Automatic')}</span></div>
+    <p class="muted small">{t('Curated YARA rules from many security researchers. They recognise malware families by their patterns – including modified variants that no hash list knows yet.')}</p>
+  </div>
+  <div class="card src" style="--i:3">
+    <div class="row between"><h3>CISA KEV</h3><span class="chip ok">{t('Automatic')}</span></div>
+    <p class="muted small">{t('List of vulnerabilities that are being actively exploited. Installed programs are checked against it in the vulnerability check.')}</p>
+  </div>
+  <div class="card src" style="--i:4">
     <div class="row between"><h3>{t('Custom lists')}</h3><span class="chip neutral">{t('Import')}</span></div>
-    <p class="muted small">{t('Import your own hash lists (SHA-256/MD5), MalwareBazaar CSV dumps or ClamAV files (.hdb/.hsb/.cvd).')}</p>
-    {#if paths}<p class="faint small mono selectable">{paths.feeds_dir}</p>{/if}
+    <p class="muted small">{t('Import your own hash lists (SHA-256/MD5), MalwareBazaar CSV dumps or ClamAV files (.hdb/.hsb/.cvd). Own YARA rules (.yar) go into the yara folder.')}</p>
+    {#if paths}<p class="faint small mono selectable">{paths.feeds_dir}<br />{paths.data_dir}{paths.data_dir.includes('\\') ? '\\' : '/'}yara</p>{/if}
   </div>
 </section>
 

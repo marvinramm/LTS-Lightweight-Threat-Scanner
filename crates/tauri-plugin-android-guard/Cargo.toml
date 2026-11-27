@@ -1,0 +1,18 @@
+[package]
+name = "tauri-plugin-android-guard"
+description = "LTS Android integration: installed apps, permissions and device security state"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+links = "tauri-plugin-android-guard"
+
+[dependencies]
+tauri = { version = "2" }
+serde.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

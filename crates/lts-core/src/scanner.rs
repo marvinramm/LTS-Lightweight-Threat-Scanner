@@ -167,6 +167,9 @@ pub struct Detection {
     /// Path inside the archive `path`, if the hit was found in an archive.
     #[serde(default)]
     pub archive_entry: Option<String>,
+    /// Installed app that owns the file (Android package name), set by the app.
+    #[serde(default)]
+    pub app: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -458,6 +461,7 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], content: &mut Vec<u8>, fresh: &
                 size: job.size,
                 reason: Some(h.reason.to_owned()),
                 archive_entry: None,
+                app: None,
             });
         }
     }
@@ -514,6 +518,7 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], content: &mut Vec<u8>, fresh: &
             size: job.size,
             reason: None,
             archive_entry: None,
+            app: None,
         });
     }
 
@@ -526,6 +531,7 @@ fn process(ctx: &Ctx, job: &Job, buf: &mut [u8], content: &mut Vec<u8>, fresh: &
             size: job.size,
             reason: None,
             archive_entry: None,
+            app: None,
         });
     }
 
@@ -576,6 +582,7 @@ fn scan_archive(ctx: &Ctx, job: &Job, buf: &mut [u8]) {
             size,
             reason,
             archive_entry: Some(name.clone()),
+            app: None,
         };
         if ctx.opts.heuristics {
             if let Some(h) = heuristics::check_name(Path::new(&name)) {

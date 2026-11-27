@@ -24,6 +24,7 @@ export interface ScanProgress {
   bytes_read: number;
   threats: number;
   archive_entries: number;
+  yara_files: number;
   elapsed_ms: number;
   walking_done: boolean;
   paused: boolean;
@@ -33,11 +34,12 @@ export interface ScanProgress {
 export interface Detection {
   path: string;
   name: string;
-  kind: 'signature' | 'heuristic' | 'test';
+  kind: 'signature' | 'heuristic' | 'test' | 'rule';
   sha256: string | null;
   size: number;
   reason: string | null;
   archive_entry: string | null;
+  app?: string | null;
 }
 
 export interface ScanSummary {
@@ -51,6 +53,8 @@ export interface ScanSummary {
   files_skipped: number;
   bytes_read: number;
   archive_entries: number;
+  yara_files: number;
+  yara_rules: number;
   detections: Detection[];
   cancelled: boolean;
 }
@@ -77,6 +81,7 @@ export interface Overview {
   version: string;
   platform: string;
   db: DbInfo;
+  yara: { rules: number; skipped: number; compiled_unix: number };
   last_scan: ScanSummary | null;
   audit_score: number | null;
   audit_issues: number | null;
@@ -112,6 +117,8 @@ export interface Settings {
   close_to_tray: boolean;
   notifications: boolean;
   schedule: { interval: 'off' | 'daily' | 'weekly'; kind: 'quick' | 'full'; hour: number };
+  yara: boolean;
+  clamav_pattern_limit: number;
 }
 
 export interface AutostartEntry {
@@ -152,6 +159,7 @@ export type UpdateEvent = { phase: 'download'; source: string; bytes: number } |
 
 export interface UpdateDone {
   info: DbInfo;
+  yara_rules: number;
   errors: string[];
   sources: ImportStats[];
 }
@@ -202,4 +210,5 @@ export const api = {
   appUpdate: () => backend.invoke<AppUpdate | null>('get_app_update'),
   currentScan: () => backend.invoke<CurrentScan | null>('get_current_scan'),
   autostart: () => backend.invoke<AutostartEntry[]>('list_autostart'),
+  uninstallApp: (pkg: string) => backend.invoke<void>('uninstall_app', { package: pkg }),
 };

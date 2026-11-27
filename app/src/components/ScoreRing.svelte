@@ -44,5 +44,5 @@
   .value { transition: stroke-dashoffset 1.1s var(--ease); }
   .center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
   .num { font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
-  .lbl { font-size: 10px; color: var(--text-3); margin-top: 6px; text-transform: uppercase; letter-spacing: 0.06em; max-width: 72%; margin-inline: auto; line-height: 1.25; }
+  .lbl { font-size: 10px; color: var(--text-3); margin-top: 6px; text-transform: uppercase; letter-spacing: 0.03em; max-width: 70%; margin-inline: auto; line-height: 1.25; }
 </style>

@@ -192,7 +192,24 @@
   .toast.info { color: var(--info); }
   .toast span { color: var(--text); }
 
-  @media (max-width: 1000px) {
+  /* phones: the sidebar becomes a bottom tab bar */
+  @media (max-width: 640px) {
+    .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+    aside {
+      grid-row: 2; flex-direction: row; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 0;
+      border-right: 0; border-top: 1px solid var(--border);
+    }
+    .brand, .spacer, .db-status, .version { display: none !important; }
+    nav { flex-direction: row; width: 100%; justify-content: space-around; }
+    .nav-item { flex-direction: column; height: 52px; gap: 3px; padding: 0 2px; font-size: 10px; flex: 1 1 0; min-width: 0; justify-content: center; }
+    .count { position: absolute; top: 2px; left: 55%; margin: 0; min-width: 16px; height: 16px; font-size: 10px; display: grid !important; }
+    .nav-item .label { display: block !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .nav-item.active::before { left: 20%; right: 20%; top: -6px; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px; }
+    main { padding: 18px 16px 24px; padding-top: calc(18px + env(safe-area-inset-top)); }
+    .toasts { left: 12px; right: 12px; bottom: 76px; }
+  }
+
+  @media (min-width: 641px) and (max-width: 1000px) {
     .shell { grid-template-columns: 72px 1fr; }
     .brand-text, .label, .count { display: none; }
     .brand { justify-content: center; padding: 4px 0 20px; }

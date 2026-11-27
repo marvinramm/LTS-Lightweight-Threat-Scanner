@@ -11,7 +11,7 @@ let settings: Settings = {
   profile: 'balanced', max_file_size_mb: 512, heuristics: true, excludes: [], abuse_ch_auth_key: null,
   clamav_mirror: null, auto_update: true, animations: true, auto_install_updates: true, language: 'auto',
   scan_archives: true, scan_processes: true, scan_autostart: true, start_with_system: true, close_to_tray: true,
-  notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 },
+  notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 }, yara: true, clamav_pattern_limit: 10000,
 };
 let audit: AuditReport | null = null;
 let lastScan: ScanSummary | null = null;
@@ -51,7 +51,7 @@ function runScan(kind: string) {
   scanning = true; paused = false; cancelled = false;
   const start = Date.now();
   const target = kind === 'quick' ? 9_400 : 412_000;
-  const p = { archive_entries: 0, files_discovered: 0, files_scanned: 0, files_from_cache: 0, files_skipped: 0, bytes_read: 0, threats: 0, elapsed_ms: 0, walking_done: false, paused: false, current_path: '' };
+  const p = { archive_entries: 0, yara_files: 0, files_discovered: 0, files_scanned: 0, files_from_cache: 0, files_skipped: 0, bytes_read: 0, threats: 0, elapsed_ms: 0, walking_done: false, paused: false, current_path: '' };
   const paths = ['C:\\Users\\Max\\Downloads\\setup_tools_v3.msi', 'C:\\Users\\Max\\AppData\\Local\\Temp\\tmp81F2.tmp', 'C:\\Program Files\\Mozilla Firefox\\xul.dll', 'C:\\Users\\Max\\Desktop\\Project\\report.docx'];
   let tick = 0;
   const t = setInterval(() => {
@@ -63,6 +63,7 @@ function runScan(kind: string) {
     p.files_scanned = Math.min(p.files_discovered, p.files_scanned + 1300);
     p.files_from_cache = Math.floor(p.files_scanned * 0.62);
     p.archive_entries = Math.floor(p.files_scanned * 0.05);
+    p.yara_files = Math.floor(p.files_scanned * 0.18);
     p.bytes_read += 96 * 1024 * 1024;
     p.current_path = paths[tick % paths.length];
     if (tick === 6 || tick === 11) { emit('scan-threat', detections[tick === 6 ? 0 : 1]); p.threats++; }
@@ -70,7 +71,7 @@ function runScan(kind: string) {
     if (cancelled || (p.walking_done && p.files_scanned >= target)) {
       clearInterval(t);
       scanning = false;
-      lastScan = { started_unix: Math.floor(start / 1000), duration_ms: p.elapsed_ms, roots: ['C:\\'], profile: settings.profile, threads: 4, files_scanned: p.files_scanned, files_from_cache: p.files_from_cache, files_skipped: 12, bytes_read: p.bytes_read, archive_entries: p.archive_entries, detections: detections.slice(0, p.threats), cancelled };
+      lastScan = { started_unix: Math.floor(start / 1000), duration_ms: p.elapsed_ms, roots: ['C:\\'], profile: settings.profile, threads: 4, files_scanned: p.files_scanned, files_from_cache: p.files_from_cache, files_skipped: 12, bytes_read: p.bytes_read, archive_entries: p.archive_entries, yara_files: p.yara_files, yara_rules: 3412, detections: detections.slice(0, p.threats), cancelled };
       emit('scan-done', lastScan);
     }
   }, 250);
@@ -87,7 +88,7 @@ export function installMock() {
       const r = (v: unknown) => v as T;
       switch (cmd) {
         case 'get_overview':
-          return r({ version: '0.1.0', platform: 'windows x86_64', db: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now() - 5400, file_size: 40_640_212 }, last_scan: lastScan, audit_score: audit?.score ?? null, audit_issues: audit ? audit.findings.filter((f) => f.status === 'fail' || f.status === 'warn').length : null, quarantine_count: quarantine.length, scanning, updating: false });
+          return r({ version: '0.3.0', platform: import.meta.env.VITE_MOCK_PLATFORM || 'windows x86_64', db: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now() - 5400, file_size: 40_640_212 }, yara: { rules: 3412, skipped: 37, compiled_unix: now() - 5400 }, last_scan: lastScan, audit_score: audit?.score ?? null, audit_issues: audit ? audit.findings.filter((f) => f.status === 'fail' || f.status === 'warn').length : null, quarantine_count: quarantine.length, scanning, updating: false });
         case 'get_settings': return r(structuredClone(settings));
         case 'save_settings': settings = args.settings; return r(undefined);
         case 'get_last_audit': return r(audit);

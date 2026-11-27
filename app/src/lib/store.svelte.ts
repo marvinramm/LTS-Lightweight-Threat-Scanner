@@ -68,6 +68,16 @@ export function toast(kind: Toast['kind'], text: string, ms = 4500) {
   }, ms);
 }
 
+/** Platform helpers (the backend reports e.g. "windows x86_64", "linux x86_64", "android aarch64"). */
+export const platform = {
+  get windows() {
+    return app.overview?.platform.startsWith('windows') ?? true;
+  },
+  get android() {
+    return app.overview?.platform.startsWith('android') ?? false;
+  },
+};
+
 export function go(view: View) {
   app.view = view;
 }
@@ -115,7 +125,7 @@ export async function init() {
   await on<ScanSummary>('scan-done', (s) => {
     app.scan.running = false;
     app.scan.summary = s;
-    const real = s.detections.filter((d) => d.kind === 'signature').length;
+    const real = s.detections.filter((d) => d.kind === 'signature' || d.kind === 'rule').length;
     if (s.cancelled) toast('info', t('Scan cancelled.'));
     else if (real > 0) toast('error', t('{n} threat(s) found!', { n: real }), 8000);
     else if (s.detections.length > 0) toast('warn', t('Scan finished – {n} warning(s).', { n: s.detections.length }));

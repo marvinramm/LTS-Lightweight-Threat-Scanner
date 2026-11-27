@@ -11,8 +11,11 @@ Add two repository secrets under **Settings → Secrets and variables → Action
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | the full content of the private key file (one long base64 line) |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | the key's password |
+| `ANDROID_KEYSTORE` | base64 of the Android signing keystore (`base64 -w0 lts-android.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | password of the keystore (alias `lts`) |
 
-Without these secrets the release workflow still works, but builds **without** updater artifacts
+Without the Android secrets the APK is signed with a throwaway key: it installs, but a later, officially
+signed APK can't update it in place (uninstall once). Without the Tauri secrets the release workflow still works, but builds **without** updater artifacts
 (`latest.json`), so installed apps won't see that release as an update.
 
 > ⚠️ Keep a backup of the private key and password (e.g. in a password manager). If the key is lost, already
@@ -38,6 +41,9 @@ version in `tauri.conf.json` exists. If not, it creates the tag `v0.2.0` and bui
 | `latest.json` + `.sig` files | metadata and signatures for the in-app updater |
 | `lts-windows-x86_64.exe` (+ `.sha256`) | Windows CLI |
 | `lts-linux-x86_64` (+ `.sha256`) | static Linux CLI (Unraid, servers) |
+| `LTS_<v>_amd64.AppImage` / `.deb` | Linux desktop app |
+| `LTS_<v>_android-arm64.apk` | Android app |
+| `ghcr.io/<owner>/lts:<v>` / `:latest` | Docker image of the CLI |
 
 ## How updates reach users
 

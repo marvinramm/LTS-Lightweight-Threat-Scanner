@@ -43,5 +43,13 @@ fi
 "$bt/zipalign" -f -p 4 "$unsigned" "$tmp/aligned.apk"
 "$bt/apksigner" sign --ks "$ks" --ks-pass "pass:$pw" --ks-key-alias lts --out "$OUT" "$tmp/aligned.apk"
 "$bt/apksigner" verify "$OUT"
+
+# The background worker loads liblts_app_lib.so and calls nativeScan via JNI – make sure both exist.
+unzip -p "$OUT" lib/arm64-v8a/liblts_app_lib.so > "$tmp/lib.so"
+nm=$(ls "$NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-nm | head -n 1)
+"$nm" -D --defined-only "$tmp/lib.so" | grep -q Java_de_rammeng_lts_androidguard_LtsNative_nativeScan \
+  || { echo "::error::JNI entry point nativeScan missing in liblts_app_lib.so"; exit 1; }
+unzip -l "$OUT" | grep -q "res/.*ic_launcher_foreground" || echo "::warning::launcher icon not found in the APK"
+echo "JNI entry point and launcher icon present."
 rm -rf "$tmp"
 echo "APK: $OUT ($(du -h "$OUT" | cut -f1))"

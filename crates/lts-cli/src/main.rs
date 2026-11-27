@@ -95,6 +95,10 @@ enum Cmd {
     Scan(Box<ScanCmd>),
     /// Check the system for vulnerabilities and insecure settings
     Audit,
+    /// Check the Wi-Fi and the local network: encryption, evil twins, devices and their open services,
+    /// router weaknesses (Telnet, UPnP) and ARP spoofing. Only scan networks you own or may test.
+    #[command(alias = "wifi")]
+    Netscan,
     /// List programs that start automatically (autostart, services, tasks, cron)
     Autostart,
     /// Update signatures, YARA rules and the CISA KEV list
@@ -220,6 +224,7 @@ fn main() -> ExitCode {
     let res = match cli.cmd {
         Cmd::Scan(a) => cmd_scan(&data, &settings, *a, cli.json),
         Cmd::Audit => cmd_audit(&data, settings.lang(), cli.json),
+        Cmd::Netscan => cmd_netscan(settings.lang(), cli.json),
         Cmd::Autostart => cmd_autostart(cli.json),
         Cmd::Update { full, if_older_than } => cmd_update(&data, &settings, full, if_older_than, cli.json),
         Cmd::Status { prometheus } => cmd_status(&data, prometheus, cli.json),
@@ -400,7 +405,12 @@ fn cmd_audit(data: &Path, lang: lts_core::Lang, json: bool) -> Res {
         return Ok(ExitCode::SUCCESS);
     }
     println!("Security score: {}/100  ({}, {} ms)\n", r.score, r.platform, r.duration_ms);
-    for f in &r.findings {
+    print_findings(&r.findings);
+    Ok(if r.findings.iter().any(|f| f.status == Status::Fail) { ExitCode::from(1) } else { ExitCode::SUCCESS })
+}
+
+fn print_findings(findings: &[lts_core::audit::Finding]) {
+    for f in findings {
         let icon = match f.status {
             Status::Pass => "✔",
             Status::Fail => "✖",
@@ -417,6 +427,54 @@ fn cmd_audit(data: &Path, lang: lts_core::Lang, json: bool) -> Res {
             }
         }
     }
+}
+
+fn cmd_netscan(lang: lts_core::Lang, json: bool) -> Res {
+    use lts_core::netscan;
+    let lan = netscan::local_net();
+    if !json {
+        match &lan {
+            Some(n) => println!(
+                "Network: {} {}/{}  gateway {}",
+                n.interface,
+                n.ip.map(|i| i.to_string()).unwrap_or_default(),
+                n.prefix,
+                n.gateway.map(|g| g.to_string()).unwrap_or_else(|| "-".into())
+            ),
+            None => println!("No IPv4 network connection found."),
+        }
+    }
+    let wifi = netscan::wifi_info();
+    let control = ScanControl::new();
+    let progress = |p: netscan::NetProgress| {
+        if !json && std::io::stderr().is_terminal() {
+            eprint!("\r\x1b[2K{} {}/{} – {} device(s)", p.phase, p.done, p.total, p.devices);
+        }
+    };
+    let r = netscan::scan(lang, lan, wifi, &control, &progress);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if std::io::stderr().is_terminal() {
+        eprint!("\r\x1b[2K");
+    }
+    if let Some(c) = &r.wifi.connected {
+        println!("Wi-Fi: \"{}\" {:?}, signal {} %", c.ssid, c.security, c.signal.map(|s| s.to_string()).unwrap_or("?".into()));
+    }
+    println!("\n{:<16} {:<17} {:<28} SERVICES", "IP", "MAC", "NAME");
+    for d in &r.devices {
+        let mut name = d.hostname.clone().unwrap_or_default();
+        if d.is_gateway {
+            name = format!("[router] {name}");
+        } else if d.is_self {
+            name = format!("[this device] {name}");
+        }
+        let svc = d.services.iter().map(|s| format!("{}/{}", s.port, s.name)).collect::<Vec<_>>().join(" ");
+        println!("{:<16} {:<17} {:<28} {svc}", d.ip.to_string(), d.mac.as_deref().unwrap_or("-"), name.trim());
+    }
+    println!("\nNetwork score: {}/100  ({} hosts probed, {} ms)\n", r.score, r.hosts_probed, r.duration_ms);
+    print_findings(&r.findings);
     Ok(if r.findings.iter().any(|f| f.status == Status::Fail) { ExitCode::from(1) } else { ExitCode::SUCCESS })
 }
 

@@ -70,6 +70,39 @@ pub struct Permissions {
     pub all_files: bool,
     /// Exempt from battery optimisation (reliable background scans).
     pub battery: bool,
+    /// Location access – Android only reveals Wi-Fi names and nearby networks with it.
+    pub location: bool,
+}
+
+/// One Wi-Fi network as reported by `WifiManager`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WifiNet {
+    pub ssid: String,
+    pub bssid: String,
+    /// Scan-result capability string, e.g. `[WPA2-PSK-CCMP][ESS]`.
+    pub capabilities: String,
+    /// `WifiInfo.getCurrentSecurityType()` (Android 12+), -1 = unknown.
+    pub security_type: Option<i32>,
+    pub rssi: i32,
+    /// MHz
+    pub frequency: u32,
+}
+
+/// Active network and Wi-Fi state.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WifiState {
+    pub wireless: bool,
+    pub interface: String,
+    pub ip: Option<String>,
+    pub prefix: u8,
+    pub gateway: Option<String>,
+    pub dns: Vec<String>,
+    pub location_permission: bool,
+    pub location_enabled: bool,
+    pub connected: Option<WifiNet>,
+    pub nearby: Vec<WifiNet>,
 }
 
 #[derive(Serialize)]
@@ -150,10 +183,20 @@ impl<R: Runtime> AndroidGuard<R> {
             Ok(self.handle.run_mobile_plugin("permissions", ())?)
         }
         #[cfg(not(target_os = "android"))]
-        Ok(Permissions { notifications: true, all_files: true, battery: true })
+        Ok(Permissions { notifications: true, all_files: true, battery: true, location: true })
     }
 
-    /// `notifications`, `allFiles` or `battery`.
+    /// Network and Wi-Fi state (blocking – call off the main thread).
+    pub fn wifi(&self) -> Result<WifiState> {
+        #[cfg(target_os = "android")]
+        {
+            Ok(self.handle.run_mobile_plugin("wifi", ())?)
+        }
+        #[cfg(not(target_os = "android"))]
+        Ok(WifiState::default())
+    }
+
+    /// `notifications`, `allFiles`, `battery`, `location` or `locationSettings`.
     pub fn request_permission(&self, name: &str) -> Result<()> {
         #[cfg(target_os = "android")]
         {

@@ -14,6 +14,7 @@ mod window;
 use lts_core::audit::{self, AuditReport};
 use lts_core::autostart::AutostartEntry;
 use lts_core::config::Settings;
+use lts_core::netscan::{self, NetReport};
 use lts_core::quarantine::{Quarantine, QuarantineItem};
 use lts_core::scanner::{self, Detection, ScanControl, ScanEvent, ScanOptions, ScanProfile, ScanProgress, ScanSummary};
 use lts_core::update::{self, UpdateConfig, UpdateEvent};
@@ -37,6 +38,8 @@ pub struct AppState {
     updating: AtomicBool,
     settings: Mutex<Settings>,
     last_audit: Mutex<Option<AuditReport>>,
+    netscan: Mutex<Option<Arc<ScanControl>>>,
+    last_netscan: Mutex<Option<NetReport>>,
     app_update: Mutex<Option<background::AppUpdate>>,
     #[cfg_attr(mobile, allow(dead_code))] // self-update is desktop-only
     installing: AtomicBool,
@@ -314,6 +317,62 @@ fn get_last_audit(state: State<'_, AppState>) -> Option<AuditReport> {
     state.last_audit.lock().ok().and_then(|g| g.clone())
 }
 
+// ───────────────────────────── Network check ─────────────────────────────
+
+#[tauri::command]
+async fn run_netscan(app: AppHandle) -> CmdResult<NetReport> {
+    let control = Arc::new(ScanControl::new());
+    {
+        let st = app.state::<AppState>();
+        let mut g = st.netscan.lock().map_err(err)?;
+        if g.is_some() {
+            return Err(tr!(st.lang(), "A network check is already running", "Eine Netzwerkprüfung läuft bereits").into());
+        }
+        *g = Some(control.clone());
+    }
+    let l = app.state::<AppState>().lang();
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "android")]
+        let (lan, wifi) = android::network(&handle, l);
+        #[cfg(not(target_os = "android"))]
+        let (lan, wifi) = (netscan::local_net(), netscan::wifi_info());
+        let last = Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        let progress = |p: netscan::NetProgress| {
+            // at most 5 events per second
+            if let Ok(mut t) = last.lock() {
+                if t.elapsed().as_millis() >= 200 || p.done == p.total {
+                    *t = std::time::Instant::now();
+                    let _ = handle.emit("netscan-progress", &p);
+                }
+            }
+        };
+        netscan::scan(l, lan, wifi, &control, &progress)
+    })
+    .await;
+    let st = app.state::<AppState>();
+    if let Ok(mut g) = st.netscan.lock() {
+        *g = None;
+    }
+    let report = result.map_err(err)?;
+    if let Ok(mut g) = st.last_netscan.lock() {
+        *g = Some(report.clone());
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+fn cancel_netscan(state: State<'_, AppState>) {
+    if let Some(c) = state.netscan.lock().ok().and_then(|g| g.clone()) {
+        c.cancel();
+    }
+}
+
+#[tauri::command]
+fn get_last_netscan(state: State<'_, AppState>) -> Option<NetReport> {
+    state.last_netscan.lock().ok().and_then(|g| g.clone())
+}
+
 #[derive(Serialize)]
 struct AutostartView {
     #[serde(flatten)]
@@ -581,6 +640,8 @@ fn create_state(data_dir: PathBuf) -> AppState {
         updating: AtomicBool::new(false),
         settings: Mutex::new(settings),
         last_audit: Mutex::new(None),
+        netscan: Mutex::new(None),
+        last_netscan: Mutex::new(None),
         app_update: Mutex::new(None),
         installing: AtomicBool::new(false),
     }
@@ -646,6 +707,9 @@ pub fn run() {
             get_history,
             run_audit,
             get_last_audit,
+            run_netscan,
+            cancel_netscan,
+            get_last_netscan,
             list_autostart,
             update_db,
             quarantine_files,

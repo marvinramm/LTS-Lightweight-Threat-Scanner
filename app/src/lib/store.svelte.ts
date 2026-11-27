@@ -5,6 +5,8 @@ import {
   type AppUpdate,
   type AppUpdateProgress,
   type AuditReport,
+  type NetProgress,
+  type NetReport,
   type Detection,
   type Overview,
   type ScanKind,
@@ -16,7 +18,7 @@ import {
 } from './api';
 import { setLangPref, t } from './i18n.svelte';
 
-export type View = 'dashboard' | 'scan' | 'audit' | 'quarantine' | 'database' | 'settings';
+export type View = 'dashboard' | 'scan' | 'audit' | 'network' | 'quarantine' | 'database' | 'settings';
 
 interface Toast {
   id: number;
@@ -46,6 +48,11 @@ export const app = $state({
   audit: {
     running: false,
     report: null as AuditReport | null,
+  },
+  net: {
+    running: false,
+    progress: null as NetProgress | null,
+    report: null as NetReport | null,
   },
   appUpdate: {
     available: null as AppUpdate | null,
@@ -115,6 +122,9 @@ export async function init() {
     app.scan.running = true;
     app.scan.progress = p;
   });
+  await on<NetProgress>('netscan-progress', (p) => {
+    if (app.net.running) app.net.progress = p;
+  });
   await on<ScanKind>('scan-started', (kind) => {
     // scheduled scan started in the background
     resetScan(kind);
@@ -183,6 +193,7 @@ export async function init() {
   app.settings = settings;
   applyPrefs();
   app.audit.report = await api.lastAudit();
+  app.net.report = await api.lastNetscan().catch(() => null);
   app.appUpdate.available = await api.appUpdate();
 
   // The window may have been (re)opened from the tray while a scan is running
@@ -234,6 +245,19 @@ export async function runAudit() {
     toast('error', String(e));
   } finally {
     app.audit.running = false;
+  }
+}
+
+export async function runNetscan() {
+  if (app.net.running) return;
+  app.net.running = true;
+  app.net.progress = null;
+  try {
+    app.net.report = await api.runNetscan();
+  } catch (e) {
+    toast('error', String(e));
+  } finally {
+    app.net.running = false;
   }
 }
 

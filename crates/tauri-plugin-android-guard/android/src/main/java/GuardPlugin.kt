@@ -9,7 +9,11 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
@@ -25,6 +29,7 @@ import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.net.Inet4Address
 
 @InvokeArg
 class UninstallArgs {
@@ -113,7 +118,86 @@ class GuardPlugin(private val activity: Activity) : Plugin(activity) {
         })
         val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
         o.put("battery", power.isIgnoringBatteryOptimizations(activity.packageName))
+        o.put("location", hasLocation())
         invoke.resolve(o)
+    }
+
+    private fun hasLocation(): Boolean =
+        ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Current network (address, gateway, DNS) and Wi-Fi details: name, encryption, signal and the
+     * networks nearby. Android only reveals Wi-Fi names with location access and location turned on.
+     */
+    @Command
+    fun wifi(invoke: Invoke) {
+        Thread {
+            try {
+                invoke.resolve(wifiInfo())
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "reading Wi-Fi state failed")
+            }
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wifiInfo(): JSObject {
+        val o = JSObject()
+        val cm = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val net = cm.activeNetwork
+        val caps = net?.let { cm.getNetworkCapabilities(it) }
+        val link = net?.let { cm.getLinkProperties(it) }
+        val wireless = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        o.put("wireless", wireless)
+        o.put("interface", link?.interfaceName ?: "")
+        link?.linkAddresses?.firstOrNull { it.address is Inet4Address }?.let {
+            o.put("ip", it.address.hostAddress ?: "")
+            o.put("prefix", it.prefixLength)
+        }
+        link?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.let {
+            o.put("gateway", it.gateway?.hostAddress ?: "")
+        }
+        val dns = JSArray()
+        link?.dnsServers?.forEach { dns.put(it.hostAddress) }
+        o.put("dns", dns)
+
+        val locationOn = if (Build.VERSION.SDK_INT >= 28) {
+            (activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager).isLocationEnabled
+        } else true
+        o.put("locationPermission", hasLocation())
+        o.put("locationEnabled", locationOn)
+
+        val wm = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val nearby = JSArray()
+        val results = if (hasLocation()) try { wm.scanResults } catch (e: SecurityException) { emptyList() } else emptyList()
+        if (hasLocation()) try { wm.startScan() } catch (_: Exception) {}
+        for (r in results) {
+            val n = JSObject()
+            n.put("ssid", r.SSID ?: "")
+            n.put("bssid", r.BSSID ?: "")
+            n.put("capabilities", r.capabilities ?: "")
+            n.put("rssi", r.level)
+            n.put("frequency", r.frequency)
+            nearby.put(n)
+        }
+        o.put("nearby", nearby)
+
+        if (wireless) {
+            val info = wm.connectionInfo
+            if (info != null) {
+                val c = JSObject()
+                val ssid = info.ssid?.removeSurrounding("\"") ?: ""
+                c.put("ssid", if (ssid == "<unknown ssid>") "" else ssid)
+                val bssid = info.bssid ?: ""
+                c.put("bssid", if (bssid == "02:00:00:00:00:00") "" else bssid)
+                c.put("rssi", info.rssi)
+                c.put("frequency", info.frequency)
+                if (Build.VERSION.SDK_INT >= 31) c.put("securityType", info.currentSecurityType)
+                c.put("capabilities", results.firstOrNull { it.BSSID.equals(bssid, true) }?.capabilities ?: "")
+                o.put("connected", c)
+            }
+        }
+        return o
     }
 
     /** Ask for a permission (dialog or the matching settings page). */
@@ -133,6 +217,10 @@ class GuardPlugin(private val activity: Activity) : Plugin(activity) {
                 ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 4712)
             }
             "battery" -> open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$pkg")))
+            "location" -> ActivityCompat.requestPermissions(
+                activity, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 4713
+            )
+            "locationSettings" -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             else -> {
                 invoke.reject("unknown permission")
                 return

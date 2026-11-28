@@ -24,6 +24,10 @@ adb logcat -d -b crash > "$OUT/crash.txt"
 adb logcat -d -b all > "$OUT/logcat.txt"
 adb shell dumpsys package "$PKG" | grep -E "versionName|targetSdk|minSdk" > "$OUT/package.txt" || true
 echo "──── crash buffer ────"; cat "$OUT/crash.txt"
+if grep -q "FATAL EXCEPTION" "$OUT/crash.txt" || grep -q "Fatal signal" "$OUT/logcat.txt"; then
+  echo "::error::the app crashed (see crash buffer)"
+  rc=1
+fi
 echo "──── app log ────"
 grep -E "AndroidRuntime|FATAL|$PKG|RustStdoutStderr|Tauri|lts_app|DEBUG  |libc  " "$OUT/logcat.txt" | tail -n 150
 exit $rc

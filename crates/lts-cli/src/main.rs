@@ -20,7 +20,13 @@ mod selfupdate;
 mod systemd;
 
 #[derive(Parser)]
-#[command(name = "lts", version, about = "LTS – Lightweight Threat Scanner", long_about = None)]
+#[command(
+    name = "lts",
+    version,
+    about = "LTS – Lightweight Threat Scanner",
+    long_about = None,
+    after_help = "Copyright (c) 2026 Marvin Ramm · PolyForm Noncommercial 1.0.0 – free for private use, commercial use only with a license (see COMMERCIAL.md)"
+)]
 struct Cli {
     /// Output JSON (for scripts)
     #[arg(long, global = true)]

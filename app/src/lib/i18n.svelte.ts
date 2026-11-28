@@ -378,6 +378,12 @@ const de: Record<string, string> = {
   Animations: 'Animationen',
   'GPU-accelerated and only during active operations. The system setting "reduce animations" is always respected.':
     'GPU-beschleunigt und nur während aktiver Vorgänge. Die Systemeinstellung „Animationen reduzieren“ wird immer beachtet.',
+  // about & license
+  'About LTS': 'Über LTS',
+  'All rights reserved.': 'Alle Rechte vorbehalten.',
+  License: 'Lizenz',
+  'free for private use; changes may be shared if the author is credited. Commercial use only with a separate license by agreement with the author.':
+    'kostenlos für private Nutzung; Änderungen dürfen mit Nennung des Urhebers veröffentlicht werden. Kommerzielle Nutzung nur mit gesonderter Lizenz nach Absprache mit dem Urheber.',
   // network check
   Network: 'Netzwerk',
   'Wi-Fi security, devices in your network and their open services': 'WLAN-Sicherheit, Geräte in deinem Netzwerk und ihre offenen Dienste',

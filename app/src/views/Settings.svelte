@@ -215,6 +215,25 @@
         <button class="btn sm" onclick={() => app.settings && saveSettings({ ...app.settings, onboarded: false }, true)}>{t('Show again')}</button>
       </div>
     </section>
+
+    <section class="card group about">
+      <h2>{t('About LTS')}</h2>
+      <div class="field">
+        <div>
+          <h3>LTS – Lightweight Threat Scanner {app.overview ? `v${app.overview.version}` : ''}</h3>
+          <p class="faint small selectable">© 2026 Marvin Ramm. {t('All rights reserved.')}</p>
+        </div>
+      </div>
+      <div class="field">
+        <div>
+          <h3>{t('License')}</h3>
+          <p class="faint small">
+            PolyForm Noncommercial 1.0.0 – {t('free for private use; changes may be shared if the author is credited. Commercial use only with a separate license by agreement with the author.')}
+          </p>
+          <p class="faint small mono selectable">github.com/marvinramm/LTS-Lightweight-Threat-Scanner</p>
+        </div>
+      </div>
+    </section>
   </div>
 {/if}
 

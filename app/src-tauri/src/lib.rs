@@ -363,8 +363,9 @@ async fn run_netscan(app: AppHandle) -> CmdResult<NetReport> {
 
 /// Desktop: current connections per program ("where does my data go").
 #[tauri::command]
-async fn list_connections() -> CmdResult<lts_core::connections::ConnectionReport> {
-    tauri::async_runtime::spawn_blocking(lts_core::connections::list).await.map_err(err)
+async fn list_connections(app: AppHandle) -> CmdResult<lts_core::connections::ConnectionReport> {
+    let data_dir = app.state::<AppState>().data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || lts_core::connections::list(Some(&data_dir))).await.map_err(err)
 }
 
 /// Android: data usage per app (the connection table isn't readable for apps there).

@@ -34,6 +34,8 @@ pub struct Remote {
     pub unusual: bool,
     /// Number of connections to this destination.
     pub count: u32,
+    /// Country of the remote address (ISO 3166-1 alpha-2), if the location data is available.
+    pub country: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -52,6 +54,12 @@ pub struct ConnectionReport {
     pub internet: u32,
     /// Companies contacted, with the number of connections, most first.
     pub orgs: Vec<(String, u32)>,
+    /// Countries contacted (ISO code, connections), most first – for the world map.
+    pub countries: Vec<(String, u32)>,
+    /// Country of this computer (from the system locale).
+    pub home: Option<String>,
+    /// Location data (`geo.bin`) is available.
+    pub geo: bool,
     pub timestamp_unix: u64,
     /// Why the list is empty or incomplete (unsupported platform, …).
     pub note: Option<String>,
@@ -109,8 +117,9 @@ pub fn scope_of(ip: &IpAddr) -> Scope {
     }
 }
 
-/// Current connections, grouped by program.
-pub fn list() -> ConnectionReport {
+/// Current connections, grouped by program. `data_dir` holds the location data for the world map.
+pub fn list(data_dir: Option<&std::path::Path>) -> ConnectionReport {
+    let geo = data_dir.and_then(crate::geo::shared);
     let mut note = None;
     let raw = raw_connections().unwrap_or_else(|e| {
         note = Some(e);
@@ -138,6 +147,7 @@ pub fn list() -> ConnectionReport {
     }
 
     let mut orgs: HashMap<String, u32> = HashMap::new();
+    let mut countries: HashMap<String, u32> = HashMap::new();
     let (mut total, mut internet) = (0, 0);
     let mut programs: Vec<ProgramConnections> = by_program
         .into_iter()
@@ -147,11 +157,13 @@ pub fn list() -> ConnectionReport {
                 .map(|((ip, port), count)| {
                     let host = hosts.get(&ip).cloned().flatten();
                     let org = host.as_deref().and_then(org_for);
+                    let scope = scope_of(&ip);
                     Remote {
+                        country: (scope == Scope::Internet).then(|| geo.as_ref().and_then(|g| g.lookup(&ip))).flatten(),
                         ip,
                         port,
                         org,
-                        scope: scope_of(&ip),
+                        scope,
                         service: PORTS.iter().find(|(p, _)| *p == port).map(|(_, n)| *n),
                         unusual: UNUSUAL.contains(&port),
                         host,
@@ -165,6 +177,9 @@ pub fn list() -> ConnectionReport {
             for r in &remotes {
                 if r.scope == Scope::Internet {
                     *orgs.entry(r.org.unwrap_or("?").to_owned()).or_default() += r.count;
+                    if let Some(c) = &r.country {
+                        *countries.entry(c.clone()).or_default() += r.count;
+                    }
                 }
             }
             total += inet + lan;
@@ -177,10 +192,50 @@ pub fn list() -> ConnectionReport {
     programs.sort_by(|a, b| (b.internet + b.lan).cmp(&(a.internet + a.lan)).then(a.program.cmp(&b.program)));
     let mut orgs: Vec<(String, u32)> = orgs.into_iter().collect();
     orgs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    ConnectionReport { programs, total, internet, orgs, timestamp_unix: crate::util::now_unix(), note }
+    let mut countries: Vec<(String, u32)> = countries.into_iter().collect();
+    countries.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    ConnectionReport {
+        programs,
+        total,
+        internet,
+        orgs,
+        countries,
+        home: crate::geo::home_country(),
+        geo: geo.is_some_and(|g| !g.is_empty()),
+        timestamp_unix: crate::util::now_unix(),
+        note,
+    }
 }
 
+/// Reverse DNS with a process-wide cache (the live view refreshes every few seconds).
 fn resolve_all(ips: &[IpAddr]) -> HashMap<IpAddr, Option<String>> {
+    static CACHE: Mutex<Option<HashMap<IpAddr, Option<String>>>> = Mutex::new(None);
+    let mut known = HashMap::new();
+    let mut todo = Vec::new();
+    {
+        let mut g = CACHE.lock().unwrap();
+        let cache = g.get_or_insert_with(HashMap::new);
+        if cache.len() > 5000 {
+            cache.clear();
+        }
+        for ip in ips {
+            match cache.get(ip) {
+                Some(n) => {
+                    known.insert(*ip, n.clone());
+                }
+                None => todo.push(*ip),
+            }
+        }
+    }
+    let fresh = resolve_uncached(&todo);
+    if let Some(cache) = CACHE.lock().unwrap().as_mut() {
+        cache.extend(fresh.iter().map(|(k, v)| (*k, v.clone())));
+    }
+    known.extend(fresh);
+    known
+}
+
+fn resolve_uncached(ips: &[IpAddr]) -> HashMap<IpAddr, Option<String>> {
     let out = Mutex::new(HashMap::new());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {

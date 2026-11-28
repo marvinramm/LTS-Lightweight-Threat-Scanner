@@ -102,7 +102,10 @@ function runScan(kind: string) {
   const start = Date.now();
   const target = kind === 'quick' ? 9_400 : 412_000;
   const p = { archive_entries: 0, yara_files: 0, files_discovered: 0, files_scanned: 0, files_from_cache: 0, files_skipped: 0, bytes_read: 0, threats: 0, elapsed_ms: 0, walking_done: false, paused: false, current_path: '' };
-  const paths = ['C:\\Users\\Max\\Downloads\\setup_tools_v3.msi', 'C:\\Users\\Max\\AppData\\Local\\Temp\\tmp81F2.tmp', 'C:\\Program Files\\Mozilla Firefox\\xul.dll', 'C:\\Users\\Max\\Desktop\\Project\\report.docx'];
+  const paths: string[] = ['C:\\Users\\Max\\Downloads\\setup_tools_v3.msi', 'C:\\Users\\Max\\AppData\\Local\\Temp\\tmp81F2.tmp', 'C:\\Program Files\\Mozilla Firefox\\xul.dll', 'C:\\Users\\Max\\Desktop\\Project\\report.docx'];
+  const android = String(import.meta.env.VITE_MOCK_PLATFORM).startsWith('android');
+  const apkPaths = ['/data/app/~~kX7d0aBqP2l9Zx_vY3w1Ug==/com.whatsapp-Hq1eYbV4xG9sT2mN8pLk0A==/base.apk', '/data/app/~~p3Jd8aZ0w7Q==/com.google.android.youtube-9fLkq2MZ1xV7cB3nW6sRtA==/split_config.arm64_v8a.apk', '/storage/emulated/0/Download/VeryLongFileNameWithoutAnySpacesThatShouldWrapNicely_2026-11-28.apk'];
+  if (android) paths.splice(0, paths.length, ...apkPaths);
   let tick = 0;
   const t = setInterval(() => {
     if (paused) { p.paused = true; emit('scan-progress', { ...p }); return; }
@@ -116,7 +119,10 @@ function runScan(kind: string) {
     p.yara_files = Math.floor(p.files_scanned * 0.18);
     p.bytes_read += 96 * 1024 * 1024;
     p.current_path = paths[tick % paths.length];
-    if (tick === 6 || tick === 11) { emit('scan-threat', detections[tick === 6 ? 0 : 1]); p.threats++; }
+    if (tick === 6 || tick === 11) {
+      const d = android ? { path: apkPaths[tick === 6 ? 0 : 2], name: tick === 6 ? 'Android.Banker.Anatsa (MalwareBazaar)' : 'Heuristic.Masquerade.DoubleExtension.VeryLongDetectionNameWithoutSpaces', kind: 'signature', sha256: 'c0ffee'.repeat(10), size: 12_345_678, reason: null, archive_entry: tick === 6 ? null : 'assets/payload/classes_dropper_stage2.dex', app: tick === 6 ? 'WhatsApp Business Mod Plus Extra Long Name' : null } : detections[tick === 6 ? 0 : 1];
+      emit('scan-threat', d); p.threats++;
+    }
     emit('scan-progress', { ...p });
     if (cancelled || (p.walking_done && p.files_scanned >= target)) {
       clearInterval(t);
@@ -153,19 +159,20 @@ export function installMock() {
             { label: 'Taschenlampe Pro', package: 'com.flash.light.pro', shared: false, rxWifi: 1_200_000, txWifi: 8_400_000, rxMobile: 0, txMobile: 900_000 },
           ] } : { permission: false, hours: 24, apps: [] }) : null);
         case 'list_connections': return r({
-          total: 23, internet: 19, timestamp_unix: now(), note: null,
+          total: 23, internet: 19, timestamp_unix: now(), note: null, home: 'DE', geo: true,
+          countries: [['US', 9], ['IE', 4], ['DE', 3], ['NL', 2], ['SE', 1], ['RU', 1], ['JP', 1], ['SG', 1]],
           orgs: [['Google', 7], ['Microsoft', 5], ['Cloudflare', 3], ['?', 2], ['Amazon AWS', 2]],
           programs: [
             { program: 'chrome.exe', pids: [4120], internet: 9, lan: 0, remotes: [
-              { ip: '142.250.185.78', port: 443, host: 'fra16s52-in-f14.1e100.net', org: 'Google', scope: 'internet', service: 'HTTPS', unusual: false, count: 4 },
+              { ip: '142.250.185.78', port: 443, host: 'fra16s52-in-f14.1e100.net', org: 'Google', scope: 'internet', service: 'HTTPS', unusual: false, count: 4, country: 'US' },
               { ip: '104.16.132.229', port: 443, host: null, org: null, scope: 'internet', service: 'HTTPS', unusual: false, count: 3 },
               { ip: '52.84.150.11', port: 443, host: 'server-52-84-150-11.fra56.r.cloudfront.net', org: 'Amazon CloudFront', scope: 'internet', service: 'HTTPS', unusual: false, count: 2 } ] },
             { program: 'OneDrive.exe', pids: [7788], internet: 5, lan: 0, remotes: [
               { ip: '13.107.42.12', port: 443, host: 'onedrive.live.com', org: 'Microsoft', scope: 'internet', service: 'HTTPS', unusual: false, count: 5 } ] },
             { program: 'svch0st.exe', pids: [9932], internet: 1, lan: 0, remotes: [
-              { ip: '185.220.101.4', port: 4444, host: null, org: null, scope: 'internet', service: null, unusual: true, count: 1 } ] },
+              { ip: '185.220.101.4', port: 4444, host: null, org: null, scope: 'internet', service: null, unusual: true, count: 1, country: 'RU' } ] },
             { program: 'Spotify.exe', pids: [5012], internet: 4, lan: 1, remotes: [
-              { ip: '35.186.224.25', port: 443, host: 'ap-gew4.spotify.com', org: 'Spotify', scope: 'internet', service: 'HTTPS', unusual: false, count: 4 },
+              { ip: '35.186.224.25', port: 443, host: 'ap-gew4.spotify.com', org: 'Spotify', scope: 'internet', service: 'HTTPS', unusual: false, count: 4, country: 'US' },
               { ip: '192.168.178.40', port: 8009, host: 'sonos-kueche', org: null, scope: 'lan', service: null, unusual: false, count: 1 } ] },
             { program: 'svchost.exe', pids: [1204], internet: 0, lan: 2, remotes: [
               { ip: '192.168.178.1', port: 53, host: 'fritz.box', org: null, scope: 'lan', service: 'DNS', unusual: false, count: 2 } ] },

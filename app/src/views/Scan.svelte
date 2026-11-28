@@ -301,6 +301,7 @@
   .list li.handled { opacity: 0.55; }
   .det { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .det .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .det strong, .det span { overflow-wrap: anywhere; }
   .inner { color: var(--warn); }
 
   @media (max-width: 640px) {
@@ -316,7 +317,10 @@
   }
 
   @media (max-width: 1000px) {
-    .live { flex-direction: column; }
+    /* stacked: stretch the info column, otherwise it grows to the width of the longest file path */
+    .live { flex-direction: column; align-items: stretch; }
+    .live :global(.radar) { align-self: center; }
+    .live-info { width: 100%; }
     .kinds, .deep-grid { grid-template-columns: 1fr; }
   }
 </style>

@@ -423,6 +423,14 @@ const de: Record<string, string> = {
   'Local network': 'Lokales Netzwerk',
   'No connections right now.': 'Gerade keine Verbindungen.',
   'Free abuse.ch key missing – only part of the database': 'Kostenloser abuse.ch-Key fehlt – nur Teil-Datenbank',
+  'World map of connections': 'Weltkarte der Verbindungen',
+  you: 'du',
+  'The live world map is available on PC and Linux: Android hides where other apps send their data (only a VPN-based monitor could see it).':
+    'Die Live-Weltkarte gibt es am PC und unter Linux: Android verbirgt, wohin andere Apps Daten senden (das könnte nur ein VPN-basierter Monitor sehen).',
+  'Location data is missing – it is loaded with the next database update (≈5 MB).': 'Standortdaten fehlen – sie werden mit dem nächsten Datenbank-Update geladen (≈5 MB).',
+  'Load now': 'Jetzt laden',
+  'Locations: DB-IP.com (CC BY 4.0) · map: Natural Earth': 'Standorte: DB-IP.com (CC BY 4.0) · Karte: Natural Earth',
+  'Countries your data goes to': 'Länder, in die deine Daten gehen',
   // about & license
   'About LTS': 'Über LTS',
   'All rights reserved.': 'Alle Rechte vorbehalten.',

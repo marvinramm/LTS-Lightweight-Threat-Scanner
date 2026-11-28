@@ -34,6 +34,13 @@ const YARA_FORGE: &str = "https://github.com/YARAHQ/yara-forge/releases/latest/d
 const CISA_KEV: &str = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 const YARA_FILE: &str = "yara-forge-core.zip";
 const KEV_FILE: &str = "kev.json";
+/// DB-IP "IP to Country Lite" (CC BY 4.0) via the ip-location-db mirror – for the world map.
+#[cfg(not(target_os = "android"))]
+const GEO_V4: &str = "https://raw.githubusercontent.com/sapics/ip-location-db/main/dbip-country/dbip-country-ipv4.csv";
+#[cfg(not(target_os = "android"))]
+const GEO_V6: &str = "https://raw.githubusercontent.com/sapics/ip-location-db/main/dbip-country/dbip-country-ipv6.csv";
+#[cfg(not(target_os = "android"))]
+const MONTH_SECS: u64 = 30 * 24 * 3600;
 const DAY_SECS: u64 = 24 * 3600;
 /// File names in the feed folder.
 const FULL_FILE: &str = "bazaar_full_sha256.zip";
@@ -132,6 +139,18 @@ pub fn download_feeds(cfg: &UpdateConfig, on_event: &dyn Fn(UpdateEvent)) -> Vec
     if older_than(KEV_FILE, DAY_SECS) {
         if let Err(e) = download(&agent, CISA_KEV, None, &feeds.join(KEV_FILE), "CISA KEV", on_event) {
             errors.push(format!("CISA KEV list: {e}"));
+        }
+    }
+
+    // location data for the world map (desktop/server only – Android can't see other apps' connections)
+    #[cfg(not(target_os = "android"))]
+    {
+        let geo = crate::geo::path(&cfg.data_dir);
+        let stale = fs::metadata(&geo).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_none_or(|a| a.as_secs() > MONTH_SECS);
+        if stale {
+            if let Err(e) = update_geo(&agent, &cfg.data_dir, on_event) {
+                errors.push(format!("World map location data: {e}"));
+            }
         }
     }
 
@@ -264,6 +283,27 @@ fn download(agent: &ureq::Agent, url: &str, secret: Option<&str>, dest: &Path, l
     fs::rename(&part, dest)
 }
 
+/// Download the DB-IP country ranges and convert them to `geo.bin` (the CSVs are removed again,
+/// they must not end up in `feeds/`, where every CSV is imported as a hash list).
+#[cfg(not(target_os = "android"))]
+fn update_geo(agent: &ureq::Agent, data_dir: &Path, on_event: &dyn Fn(UpdateEvent)) -> io::Result<()> {
+    let tmp = data_dir.join("geo-download");
+    fs::create_dir_all(&tmp)?;
+    let result = (|| {
+        let (v4, v6) = (tmp.join("v4.csv"), tmp.join("v6.csv"));
+        download(agent, GEO_V4, None, &v4, "DB-IP (IPv4)", on_event)?;
+        download(agent, GEO_V6, None, &v6, "DB-IP (IPv6)", on_event)?;
+        let open = |p: &Path| File::open(p).map(io::BufReader::new);
+        let db = crate::geo::GeoDb::from_csv([open(&v4)?, open(&v6)?]);
+        if db.len() < 10_000 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "unexpectedly small location table"));
+        }
+        db.save(&crate::geo::path(data_dir))
+    })();
+    let _ = fs::remove_dir_all(&tmp);
+    result
+}
+
 /// Import every supported file in `feeds/` and rewrite the database.
 pub fn rebuild(data_dir: &Path) -> io::Result<(DbInfo, Vec<ImportStats>)> {
     rebuild_to(data_dir, &db_path(data_dir))
@@ -367,6 +407,7 @@ mod tests {
         // a fresh KEV list → no network access in this test
         fs::create_dir_all(feeds_dir(d.path())).unwrap();
         fs::write(feeds_dir(d.path()).join(KEV_FILE), b"{}").unwrap();
+        crate::geo::GeoDb::default().save(&crate::geo::path(d.path())).unwrap();
         // no key → MalwareBazaar is skipped without any request (KEV may fail offline)
         let errors = download_feeds(&cfg, &|_| {});
         assert_eq!(errors.len(), 1);

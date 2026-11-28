@@ -238,7 +238,7 @@ fn main() -> ExitCode {
         Cmd::Scan(a) => cmd_scan(&data, &settings, *a, cli.json),
         Cmd::Audit => cmd_audit(&data, settings.lang(), cli.json),
         Cmd::Netscan => cmd_netscan(settings.lang(), cli.json),
-        Cmd::Connections { lan } => cmd_connections(lan, cli.json),
+        Cmd::Connections { lan } => cmd_connections(&data, lan, cli.json),
         Cmd::Autostart => cmd_autostart(cli.json),
         Cmd::Update { full, if_older_than } => cmd_update(&data, &settings, full, if_older_than, cli.json),
         Cmd::Status { prometheus } => cmd_status(&data, prometheus, cli.json),
@@ -443,9 +443,9 @@ fn print_findings(findings: &[lts_core::audit::Finding]) {
     }
 }
 
-fn cmd_connections(lan: bool, json: bool) -> Res {
+fn cmd_connections(data: &Path, lan: bool, json: bool) -> Res {
     use lts_core::connections::{self, Scope};
-    let r = connections::list();
+    let r = connections::list(Some(data));
     if json {
         println!("{}", serde_json::to_string_pretty(&r)?);
         return Ok(ExitCode::SUCCESS);
@@ -461,13 +461,18 @@ fn cmd_connections(lan: bool, json: bool) -> Res {
         }
         println!("{} (pid {})", p.program, p.pids.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "));
         for x in remotes {
-            let what = [x.service, x.org, if x.unusual { Some("UNUSUAL PORT") } else { None }]
+            let what = [x.service, x.org, x.country.as_deref(), if x.unusual { Some("UNUSUAL PORT") } else { None }]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(", ");
             println!("    {:<45} {:>5}  {}", x.host.clone().unwrap_or_else(|| x.ip.to_string()), x.port, what);
         }
+    }
+    if !r.countries.is_empty() {
+        println!("\nCountries: {}", r.countries.iter().map(|(c, n)| format!("{c} ({n})")).collect::<Vec<_>>().join(", "));
+    } else if !r.geo {
+        println!("\n(run `lts update` to load the location data for countries)");
     }
     if !r.orgs.is_empty() {
         println!("\nCompanies: {}", r.orgs.iter().map(|(o, n)| format!("{} ({n})", if o == "?" { "unknown" } else { o })).collect::<Vec<_>>().join(", "));

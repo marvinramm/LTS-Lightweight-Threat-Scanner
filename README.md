@@ -24,7 +24,7 @@ Windows · Linux · Android · servers & NAS
 | 🧩 **YARA rules** | Recognises malware families by their patterns – also modified variants no hash list knows yet (YARA Forge, own rules, ClamAV patterns) |
 | 🛡️ **Vulnerability audit** | Checks 15+ Windows hardening settings, installed software against actively exploited vulnerabilities (CISA KEV) and CVE rules, open ports and the hosts file |
 | 📶 **Network & Wi-Fi check** | Wi-Fi encryption (open/WEP/WPA/WPA2/WPA3), "evil twin" networks with your Wi-Fi's name, open networks nearby, every device in your network with its open services (Telnet, FTP, unprotected databases, VNC/RDP, cameras, MQTT), router weaknesses (Telnet, UPnP, HTTP-only admin page) and signs of ARP spoofing |
-| 🗺️ **Network map & data flows** | Map of all devices in your network; *where does my data go?* – live connections per program with host name and company (desktop) or data usage per app (Android) |
+| 🗺️ **Network map & data flows** | Map of all devices in your network; *where does my data go?* – a live world map of the countries your computer talks to, connections per program with host name, company and country (desktop), data usage per app (Android) |
 | 📱 **Android** | Checks the APK of every installed app, flags banking-trojan patterns (sideloaded apps reading SMS, accessibility abuse, device admins) and device security (patch level, screen lock, encryption, USB debugging) |
 | 🔬 **Deep scan** | Looks inside archives (ZIP, JAR, APK, Office), checks running programs and everything that starts automatically |
 | 🎭 **Heuristics** | Detects masquerading tricks such as `Invoice.pdf.exe` or reversed file extensions (RTLO) – also inside archives |
@@ -223,3 +223,6 @@ See [docs/RELEASING.md](docs/RELEASING.md).
   see [COMMERCIAL.md](COMMERCIAL.md).
 
 Copyright (c) 2026 Marvin Ramm.
+
+Third-party data: IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0, downloaded at runtime);
+world map from [Natural Earth](https://www.naturalearthdata.com) (public domain).

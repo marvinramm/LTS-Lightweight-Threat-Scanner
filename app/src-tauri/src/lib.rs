@@ -206,6 +206,17 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
             }
             let emitter = app.clone();
             #[cfg(target_os = "android")]
+            let notifier = {
+                let st = app.state::<AppState>();
+                let l = st.lang();
+                let title = match kind {
+                    ScanKind::Quick => tr!(l, "LTS: quick scan", "LTS: Schnellscan"),
+                    ScanKind::Full => tr!(l, "LTS: full scan", "LTS: Komplettscan"),
+                    ScanKind::Custom => tr!(l, "LTS: scan", "LTS: Scan"),
+                };
+                android::ScanNotifier::new(&app, l, title.to_owned(), st.settings().notifications)
+            };
+            #[cfg(target_os = "android")]
             let owners = if kind == ScanKind::Custom {
                 std::collections::HashMap::new()
             } else {
@@ -228,6 +239,8 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
                 let state = emitter.state::<AppState>();
                 match ev {
                     ScanEvent::Progress(p) => {
+                        #[cfg(target_os = "android")]
+                        notifier.progress(&p);
                         if let Ok(mut g) = state.scan.lock() {
                             if let Some(s) = g.as_mut() {
                                 s.progress = Some(p.clone());
@@ -254,6 +267,10 @@ pub fn launch_scan(app: &AppHandle, kind: ScanKind, custom: Vec<PathBuf>, profil
             if let Ok(mut g) = state.scan.lock() {
                 *g = None;
             }
+            // Android: the status notification turns into the result
+            #[cfg(target_os = "android")]
+            notifier.finish(&summary);
+            #[cfg(not(target_os = "android"))]
             background::notify_scan_result(&app, &summary, scheduled);
             window::refresh_tray(&app);
             let _ = app.emit("scan-done", &summary);

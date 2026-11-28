@@ -355,6 +355,18 @@
           "markdownDescription": "Denies the requestPermission command without any pre-configured scope."
         },
         {
+          "description": "Enables the scanStatus command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-scanStatus",
+          "markdownDescription": "Enables the scanStatus command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the scanStatus command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-scanStatus",
+          "markdownDescription": "Denies the scanStatus command without any pre-configured scope."
+        },
+        {
           "description": "Enables the traffic command without any pre-configured scope.",
           "type": "string",
           "const": "allow-traffic",

@@ -146,6 +146,21 @@ struct AutoScanArgs<'a> {
     data_dir: &'a str,
 }
 
+/// Scan status shown in the notification shade.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanStatus {
+    /// `progress`, `done` or `cancel`
+    pub state: &'static str,
+    pub title: String,
+    pub text: String,
+    pub done: u64,
+    /// 0 = indeterminate
+    pub total: u64,
+    /// Result with findings: notify with sound.
+    pub alert: bool,
+}
+
 #[derive(Serialize)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 struct PermissionArgs<'a> {
@@ -226,6 +241,17 @@ impl<R: Runtime> AndroidGuard<R> {
         }
         #[cfg(not(target_os = "android"))]
         Ok(WifiState::default())
+    }
+
+    /// Show/update/remove the scan status notification (blocking – call off the main thread).
+    pub fn scan_status(&self, status: &ScanStatus) -> Result<()> {
+        #[cfg(target_os = "android")]
+        {
+            let _: serde_json::Value = self.handle.run_mobile_plugin("scanStatus", status)?;
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = status;
+        Ok(())
     }
 
     /// Data usage per app over the last 24 hours (blocking – call off the main thread).

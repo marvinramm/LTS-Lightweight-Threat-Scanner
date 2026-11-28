@@ -144,6 +144,32 @@ Denies the requestPermission command without any pre-configured scope.
 <tr>
 <td>
 
+`android-guard:allow-scanStatus`
+
+</td>
+<td>
+
+Enables the scanStatus command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`android-guard:deny-scanStatus`
+
+</td>
+<td>
+
+Denies the scanStatus command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `android-guard:allow-traffic`
 
 </td>

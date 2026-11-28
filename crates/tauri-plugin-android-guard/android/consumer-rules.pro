@@ -19,3 +19,9 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# LTS: the background worker calls into the Rust library through JNI – the class and method
+# names must match the exported symbol Java_de_rammeng_lts_androidguard_LtsNative_nativeScan.
+-keep class de.rammeng.lts.androidguard.LtsNative { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+# Plugin commands are looked up by name via reflection
+-keep class de.rammeng.lts.androidguard.** { *; }

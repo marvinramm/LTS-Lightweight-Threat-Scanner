@@ -43,7 +43,8 @@ else
     -storepass "$pw" -keypass "$pw" -dname "CN=LTS test build" > /dev/null
 fi
 
-"$bt/zipalign" -f -p 4 "$unsigned" "$tmp/aligned.apk"
+# 16 KB alignment of the uncompressed native library (needed on devices with 16 KB memory pages)
+"$bt/zipalign" -f -P 16 4 "$unsigned" "$tmp/aligned.apk" 2>/dev/null || "$bt/zipalign" -f -p 4 "$unsigned" "$tmp/aligned.apk"
 "$bt/apksigner" sign --ks "$ks" --ks-pass "pass:$pw" --ks-key-alias lts --out "$OUT" "$tmp/aligned.apk"
 "$bt/apksigner" verify "$OUT"
 

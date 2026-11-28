@@ -38,6 +38,7 @@ fn err<E: std::fmt::Display>(e: E) -> String {
 
 // ───────────────────────────── Notifications ─────────────────────────────
 
+#[cfg_attr(target_os = "android", allow(dead_code))] // Android: status notification in android.rs
 fn notify(app: &AppHandle, title: &str, body: &str) {
     if app.state::<AppState>().settings().notifications {
         let _ = app.notification().builder().title(title).body(body).show();
@@ -45,6 +46,7 @@ fn notify(app: &AppHandle, title: &str, body: &str) {
 }
 
 /// Tell the user about the result if they can't see the window (or the scan was scheduled).
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn notify_scan_result(app: &AppHandle, s: &ScanSummary, scheduled: bool) {
     let l = app.state::<AppState>().lang();
     let threats = s.detections.iter().filter(|d| d.kind == DetectionKind::Signature).count();

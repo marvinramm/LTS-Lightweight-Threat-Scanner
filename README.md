@@ -12,8 +12,7 @@ Windows · Linux · Android · servers & NAS
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" width="49%" alt="Overview" />
-  <img src="docs/screenshots/scan.png" width="49%" alt="Running scan" />
+  <img src="docs/screenshots/hero.png" width="100%" alt="LTS on the desktop (live world map) and on Android (network map)" />
 </p>
 
 ## What LTS does
@@ -38,6 +37,22 @@ Windows · Linux · Android · servers & NAS
 
 > **LTS complements your antivirus instead of replacing it.** Keep Microsoft Defender / Google Play Protect enabled. LTS is an on-demand
 > second-opinion scanner with its own data sources, and it reveals configuration weaknesses that classic antivirus products don't report.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" width="49%" alt="Overview with security score" />
+  <img src="docs/screenshots/scan.png" width="49%" alt="Running scan" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/network-map.png" width="49%" alt="Map of the devices in the local network" />
+  <img src="docs/screenshots/world-map.png" width="49%" alt="Live world map: where does my data go?" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/android.png" width="100%" alt="Android app: overview, app scan, network map, data usage per app" />
+</p>
+
+Screenshots are generated from the real UI with demo data: `scripts/screenshots.sh`.
 
 ## Resource usage (measured)
 

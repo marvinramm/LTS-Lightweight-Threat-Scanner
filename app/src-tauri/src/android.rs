@@ -327,3 +327,93 @@ pub fn network(app: &AppHandle, l: Lang) -> (Option<lts_core::netscan::LocalNet>
     }
     (lan, wifi)
 }
+
+/// Scan status in the Android notification shade (progress while running, result at the end).
+pub struct ScanNotifier {
+    app: AppHandle,
+    l: Lang,
+    title: String,
+    enabled: bool,
+    last: std::sync::Mutex<std::time::Instant>,
+}
+
+impl ScanNotifier {
+    pub fn new(app: &AppHandle, l: Lang, title: String, enabled: bool) -> Self {
+        let n = Self { app: app.clone(), l, title, enabled, last: std::sync::Mutex::new(std::time::Instant::now()) };
+        n.send(tauri_plugin_android_guard::ScanStatus {
+            state: "progress",
+            title: n.title.clone(),
+            text: tr!(l, "Starting …", "Startet …").into(),
+            done: 0,
+            total: 0,
+            alert: false,
+        });
+        n
+    }
+
+    /// Plugin calls block until Kotlin answers – never on the scan thread itself.
+    fn send(&self, s: tauri_plugin_android_guard::ScanStatus) {
+        if !self.enabled {
+            return;
+        }
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let _ = app.android_guard().scan_status(&s);
+        });
+    }
+
+    pub fn progress(&self, p: &lts_core::scanner::ScanProgress) {
+        {
+            let Ok(mut last) = self.last.lock() else { return };
+            if last.elapsed() < std::time::Duration::from_millis(1200) {
+                return;
+            }
+            *last = std::time::Instant::now();
+        }
+        let l = self.l;
+        let mut text = tr!(l, format!("{} of {} files checked", p.files_scanned, p.files_discovered), format!("{} von {} Dateien geprüft", p.files_scanned, p.files_discovered));
+        if p.threats > 0 {
+            text += &tr!(l, format!(" · {} finding(s)", p.threats), format!(" · {} Fund(e)", p.threats));
+        }
+        if p.paused {
+            text = tr!(l, "Paused", "Pausiert").into();
+        }
+        let total = if p.walking_done { p.files_discovered.min(i32::MAX as u64) } else { 0 };
+        self.send(tauri_plugin_android_guard::ScanStatus {
+            state: "progress",
+            title: self.title.clone(),
+            text,
+            done: p.files_scanned.min(total),
+            total,
+            alert: false,
+        });
+    }
+
+    pub fn finish(&self, s: &lts_core::scanner::ScanSummary) {
+        let l = self.l;
+        let threats = s.detections.iter().filter(|d| matches!(d.kind, lts_core::DetectionKind::Signature | lts_core::DetectionKind::Rule)).count();
+        let other = s.detections.len() - threats;
+        let (title, text, alert) = if s.cancelled {
+            (tr!(l, "Scan cancelled", "Scan abgebrochen").to_owned(), tr!(l, format!("{} files checked.", s.files_scanned), format!("{} Dateien geprüft.", s.files_scanned)), false)
+        } else if threats > 0 {
+            (
+                tr!(l, format!("{threats} threat(s) found"), format!("{threats} Bedrohung(en) gefunden")),
+                tr!(l, "Open LTS to uninstall or quarantine them.", "LTS öffnen, um sie zu deinstallieren oder in Quarantäne zu verschieben.").to_owned(),
+                true,
+            )
+        } else if other > 0 {
+            (
+                tr!(l, format!("{other} suspicious file(s)"), format!("{other} verdächtige Datei(en)")),
+                tr!(l, "Open LTS to review the results.", "LTS öffnen, um die Ergebnisse zu prüfen.").to_owned(),
+                true,
+            )
+        } else {
+            (
+                tr!(l, "No threats found", "Keine Bedrohungen gefunden").to_owned(),
+                tr!(l, format!("{} files checked in {} s.", s.files_scanned, s.duration_ms / 1000), format!("{} Dateien in {} s geprüft.", s.files_scanned, s.duration_ms / 1000)),
+                false,
+            )
+        };
+        self.send(tauri_plugin_android_guard::ScanStatus { state: "done", title: format!("LTS: {title}"), text, done: 0, total: 0, alert });
+    }
+}

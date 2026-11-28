@@ -46,6 +46,16 @@ class PermissionArgs {
 }
 
 @InvokeArg
+class ScanStatusArgs {
+    var state: String = "progress"
+    var title: String = ""
+    var text: String = ""
+    var done: Int = 0
+    var total: Int = 0
+    var alert: Boolean = false
+}
+
+@InvokeArg
 class AutoScanArgs {
     var enabled: Boolean = false
     var hours: Long = 168
@@ -330,6 +340,21 @@ class GuardPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.reject("unknown permission")
                 return
             }
+        }
+        invoke.resolve(JSObject())
+    }
+
+    /** Scan status in the notification shade (`progress`, `done` or `cancel`). */
+    @Command
+    fun scanStatus(invoke: Invoke) {
+        val a = invoke.parseArgs(ScanStatusArgs::class.java)
+        try {
+            when (a.state) {
+                "progress" -> ScanNotice.progress(activity, a.title, a.text, a.done, a.total)
+                "done" -> ScanNotice.done(activity, a.title, a.text, a.alert)
+                else -> ScanNotice.cancel(activity)
+            }
+        } catch (_: Exception) {
         }
         invoke.resolve(JSObject())
     }

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-scanStatus"
+description = "Enables the scanStatus command without any pre-configured scope."
+commands.allow = ["scanStatus"]
+
+[[permission]]
+identifier = "deny-scanStatus"
+description = "Denies the scanStatus command without any pre-configured scope."
+commands.deny = ["scanStatus"]

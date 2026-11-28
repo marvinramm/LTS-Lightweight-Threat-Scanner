@@ -8,7 +8,7 @@ const emit = (ev: string, p: unknown) => listeners.get(ev)?.forEach((cb) => cb(p
 const now = () => Math.floor(Date.now() / 1000);
 
 let settings: Settings = {
-  profile: 'balanced', max_file_size_mb: 512, heuristics: true, excludes: [], abuse_ch_auth_key: null,
+  profile: 'balanced', max_file_size_mb: 512, heuristics: true, excludes: [], abuse_ch_auth_key: import.meta.env.VITE_MOCK_SHOTS === '1' ? 'demo-key' : null,
   clamav_mirror: null, auto_update: true, animations: true, auto_install_updates: true, language: 'auto',
   scan_archives: true, scan_processes: true, scan_autostart: true, start_with_system: true, close_to_tray: true,
   notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 }, yara: true, clamav_pattern_limit: 10000, onboarded: import.meta.env.VITE_MOCK_WELCOME !== '1',
@@ -144,7 +144,7 @@ export function installMock() {
       const r = (v: unknown) => v as T;
       switch (cmd) {
         case 'get_overview':
-          return r({ version: '0.3.0', platform: import.meta.env.VITE_MOCK_PLATFORM || 'windows x86_64', db: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now() - 5400, file_size: 40_640_212 }, yara: { rules: 3412, skipped: 37, compiled_unix: now() - 5400 }, last_scan: lastScan, audit_score: audit?.score ?? null, audit_issues: audit ? audit.findings.filter((f) => f.status === 'fail' || f.status === 'warn').length : null, quarantine_count: quarantine.length, scanning, updating: false });
+          return r({ version: '0.6.1', platform: import.meta.env.VITE_MOCK_PLATFORM || 'windows x86_64', db: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now() - 5400, file_size: 40_640_212 }, yara: { rules: 3412, skipped: 37, compiled_unix: now() - 5400 }, last_scan: lastScan, audit_score: audit?.score ?? null, audit_issues: audit ? audit.findings.filter((f) => f.status === 'fail' || f.status === 'warn').length : null, quarantine_count: quarantine.length, scanning, updating: false });
         case 'get_settings': return r(structuredClone(settings));
         case 'save_settings': settings = args.settings; return r(undefined);
         case 'get_last_audit': return r(audit);

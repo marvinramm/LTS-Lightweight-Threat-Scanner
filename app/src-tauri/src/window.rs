@@ -38,6 +38,7 @@ pub fn show(app: &AppHandle) {
 }
 
 /// Is the main window currently on screen?
+#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn is_visible(app: &AppHandle) -> bool {
     app.get_webview_window(MAIN).and_then(|w| w.is_visible().ok()).unwrap_or(false)
 }

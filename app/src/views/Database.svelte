@@ -12,6 +12,8 @@
 
   const db = $derived(app.overview?.db);
   const total = $derived(db ? db.sha256_count + db.md5_count : 0);
+  // the missing key already has its own hint above
+  const notes = $derived((app.update.last?.errors ?? []).filter((e) => !(app.settings && !app.settings.abuse_ch_auth_key && /auth[- ]?key/i.test(e))));
 
   async function importFile() {
     const f = await open({
@@ -39,20 +41,32 @@
 </header>
 
 {#if app.settings && !app.settings.abuse_ch_auth_key}
-  <section class="card keywarn enter">
-    <Icon name="key" />
-    <div>
-      <strong>{t('MalwareBazaar needs a free Auth-Key')}</strong>
-      <p class="muted small">{t('Since October 2026 abuse.ch only allows downloads with a personal key. Sign in at auth.abuse.ch (e.g. with GitHub), copy the key and paste it in the settings.')}</p>
-    </div>
-    <button class="btn sm primary" onclick={() => go('settings')}>{t('Add key')}</button>
-  </section>
+  <details class="keywarn enter">
+    <summary>
+      <Icon name="key" size={16} />
+      <span>{t('Free abuse.ch key missing – only part of the database')}</span>
+      <button class="btn sm" onclick={(e) => { e.preventDefault(); go('settings'); }}>{t('Add key')}</button>
+    </summary>
+    <p class="muted small">{t('Since October 2026 abuse.ch only allows downloads with a personal key. Sign in at auth.abuse.ch (e.g. with GitHub), copy the key and paste it in the settings.')}</p>
+  </details>
 {/if}
 
 {#if app.update.running}
   <section class="card progress enter">
     <div class="bar indeterminate"><i></i></div>
     <p class="muted small">{app.update.phase || t('Please wait …')}</p>
+  </section>
+{/if}
+
+{#if notes.length && !app.update.running}
+  <section class="card notes enter">
+    <Icon name="info" size={18} />
+    <div>
+      <strong>{t('Notes from the last update')}</strong>
+      <ul class="faint small selectable">
+        {#each notes as e, i (i)}<li>{e}</li>{/each}
+      </ul>
+    </div>
   </section>
 {/if}
 
@@ -121,11 +135,16 @@
 {/if}
 
 <style>
+  .notes { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; color: var(--info); }
+  .notes strong { color: var(--text); }
+  .notes ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
   .head { margin-bottom: 22px; }
   .progress { margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
-  .keywarn { margin-bottom: 16px; display: flex; gap: 14px; align-items: center; color: var(--warn); border-color: rgba(251, 191, 36, 0.4); }
-  .keywarn div { flex: 1; }
-  .keywarn strong { color: var(--text); }
+  .keywarn { margin-bottom: 14px; border-radius: 12px; background: var(--warn-soft); border: 1px solid rgba(251, 191, 36, 0.35); }
+  .keywarn summary { display: flex; gap: 10px; align-items: center; padding: 7px 8px 7px 12px; cursor: pointer; list-style: none; color: var(--warn); font-weight: 600; font-size: 13px; }
+  .keywarn summary::-webkit-details-marker { display: none; }
+  .keywarn summary span { flex: 1; color: var(--text); min-width: 0; }
+  .keywarn p { padding: 0 12px 10px 38px; margin: 0; }
   .error { margin-bottom: 16px; display: flex; gap: 12px; color: var(--danger); border-color: rgba(255, 85, 119, 0.4); }
   .error strong { color: var(--text); }
   .stat { display: flex; flex-direction: column; gap: 4px; }
@@ -142,7 +161,6 @@
   @media (max-width: 640px) {
     .head { flex-wrap: wrap; gap: 12px; }
     .stat strong { font-size: 18px; }
-    .keywarn { flex-wrap: wrap; }
     table { font-size: 12px; }
   }
 </style>

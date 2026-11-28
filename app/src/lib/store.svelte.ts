@@ -24,6 +24,8 @@ interface Toast {
   id: number;
   kind: 'ok' | 'warn' | 'error' | 'info';
   text: string;
+  /** optional view to open when the toast is tapped */
+  view?: View;
 }
 
 export const app = $state({
@@ -66,13 +68,21 @@ export const app = $state({
 });
 
 let toastId = 0;
-export function toast(kind: Toast['kind'], text: string, ms = 4500) {
+export function toast(kind: Toast['kind'], text: string, ms = 4500, view?: View) {
   const id = ++toastId;
-  app.toasts.push({ id, kind, text });
+  // at most two at a time – the newest replaces the oldest
+  if (app.toasts.length >= 2) app.toasts.splice(0, app.toasts.length - 1);
+  app.toasts.push({ id, kind, text, view });
   setTimeout(() => {
     const i = app.toasts.findIndex((x) => x.id === id);
     if (i >= 0) app.toasts.splice(i, 1);
   }, ms);
+}
+
+export function dismissToast(id: number, view?: View) {
+  const i = app.toasts.findIndex((x) => x.id === id);
+  if (i >= 0) app.toasts.splice(i, 1);
+  if (view) app.view = view;
 }
 
 /** Platform helpers (the backend reports e.g. "windows x86_64", "linux x86_64", "android aarch64"). */
@@ -158,7 +168,8 @@ export async function init() {
     app.update.phase = '';
     app.update.last = d;
     app.update.error = null;
-    if (d.errors.length) toast('warn', t('Database updated with warnings: {w}', { w: d.errors[0] }), 9000);
+    // details are listed on the database page – the toast stays short
+    if (d.errors.length) toast('warn', t('Database updated – {n} note(s), tap for details', { n: d.errors.length }), 6000, 'database');
     else toast('ok', t('Database updated: {n} signatures.', { n: (d.info.sha256_count + d.info.md5_count).toLocaleString() }));
     refreshOverview();
   });

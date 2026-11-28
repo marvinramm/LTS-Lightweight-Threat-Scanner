@@ -105,6 +105,13 @@ enum Cmd {
     /// router weaknesses (Telnet, UPnP) and ARP spoofing. Only scan networks you own or may test.
     #[command(alias = "wifi")]
     Netscan,
+    /// Where does my data go? Active connections per program with host name and company
+    #[command(alias = "conn")]
+    Connections {
+        /// Also list connections inside the local network
+        #[arg(long)]
+        lan: bool,
+    },
     /// List programs that start automatically (autostart, services, tasks, cron)
     Autostart,
     /// Update signatures, YARA rules and the CISA KEV list
@@ -231,6 +238,7 @@ fn main() -> ExitCode {
         Cmd::Scan(a) => cmd_scan(&data, &settings, *a, cli.json),
         Cmd::Audit => cmd_audit(&data, settings.lang(), cli.json),
         Cmd::Netscan => cmd_netscan(settings.lang(), cli.json),
+        Cmd::Connections { lan } => cmd_connections(lan, cli.json),
         Cmd::Autostart => cmd_autostart(cli.json),
         Cmd::Update { full, if_older_than } => cmd_update(&data, &settings, full, if_older_than, cli.json),
         Cmd::Status { prometheus } => cmd_status(&data, prometheus, cli.json),
@@ -433,6 +441,38 @@ fn print_findings(findings: &[lts_core::audit::Finding]) {
             }
         }
     }
+}
+
+fn cmd_connections(lan: bool, json: bool) -> Res {
+    use lts_core::connections::{self, Scope};
+    let r = connections::list();
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(n) = &r.note {
+        println!("{n}");
+    }
+    println!("{} connection(s), {} to the internet\n", r.total, r.internet);
+    for p in &r.programs {
+        let remotes: Vec<_> = p.remotes.iter().filter(|x| lan || x.scope == Scope::Internet).collect();
+        if remotes.is_empty() {
+            continue;
+        }
+        println!("{} (pid {})", p.program, p.pids.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "));
+        for x in remotes {
+            let what = [x.service, x.org, if x.unusual { Some("UNUSUAL PORT") } else { None }]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!("    {:<45} {:>5}  {}", x.host.clone().unwrap_or_else(|| x.ip.to_string()), x.port, what);
+        }
+    }
+    if !r.orgs.is_empty() {
+        println!("\nCompanies: {}", r.orgs.iter().map(|(o, n)| format!("{} ({n})", if o == "?" { "unknown" } else { o })).collect::<Vec<_>>().join(", "));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_netscan(lang: lts_core::Lang, json: bool) -> Res {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './lib/Icon.svelte';
-  import { app, go, init, installAppUpdate, type View } from './lib/store.svelte';
+  import { app, dismissToast, go, init, installAppUpdate, type View } from './lib/store.svelte';
   import { ago } from './lib/format';
   import { t } from './lib/i18n.svelte';
   import logo from './assets/logo.svg';
@@ -124,10 +124,10 @@
 
 <div class="toasts" aria-live="polite">
     {#each app.toasts as t (t.id)}
-      <div class="toast {t.kind}">
-        <Icon name={t.kind === 'ok' ? 'check' : t.kind === 'info' ? 'info' : 'alert'} size={18} />
+      <button class="toast {t.kind}" onclick={() => dismissToast(t.id, t.view)}>
+        <Icon name={t.kind === 'ok' ? 'check' : t.kind === 'info' ? 'info' : 'alert'} size={16} />
         <span>{t.text}</span>
-      </div>
+      </button>
     {/each}
 </div>
 
@@ -189,12 +189,19 @@
     background: var(--accent-soft); border: 1px solid rgba(52, 245, 200, 0.35);
   }
   .update-banner span { color: var(--text); }
-  .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; z-index: 50; max-width: 420px; }
-  .toast {
-    display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px;
-    background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-    animation: enter 0.3s var(--ease); font-weight: 550;
+  /* compact notifications at the top; tap to dismiss (or to open the related page) */
+  .toasts {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 50;
+    display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: min(460px, calc(100vw - 24px));
   }
+  .toast {
+    display: flex; gap: 8px; align-items: center; padding: 7px 12px; border-radius: 99px; max-width: 100%;
+    background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+    animation: drop 0.25s var(--ease); font: 600 12.5px var(--font); cursor: pointer; text-align: left;
+  }
+  .toast span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+  .toast :global(svg) { flex: none; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-8px); } }
   .toast.ok { color: var(--ok); }
   .toast.warn { color: var(--warn); }
   .toast.error { color: var(--danger); }
@@ -218,7 +225,7 @@
     .nav-item.active .label { display: block !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
     .nav-item.active::before { left: 20%; right: 20%; top: -6px; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px; }
     main { padding: 18px 16px 24px; padding-top: calc(18px + env(safe-area-inset-top)); }
-    .toasts { left: 12px; right: 12px; bottom: 76px; }
+    .toasts { top: calc(8px + env(safe-area-inset-top)); }
   }
 
   @media (min-width: 641px) and (max-width: 1000px) {

@@ -17,6 +17,7 @@ pub mod clamav;
 pub mod config;
 pub mod connections;
 pub mod db;
+pub mod geo;
 pub mod heuristics;
 pub mod history;
 pub mod import;

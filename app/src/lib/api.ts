@@ -170,6 +170,7 @@ export interface Remote {
   service: string | null;
   unusual: boolean;
   count: number;
+  country: string | null;
 }
 
 export interface ProgramConnections {
@@ -185,6 +186,9 @@ export interface ConnectionReport {
   total: number;
   internet: number;
   orgs: [string, number][];
+  countries: [string, number][];
+  home: string | null;
+  geo: boolean;
   timestamp_unix: number;
   note: string | null;
 }

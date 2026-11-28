@@ -7,6 +7,9 @@
 # APK installs fine, but can't be updated in place by an officially signed one).
 set -euo pipefail
 OUT="${OUT:-$PWD/lts-android.apk}"
+# aarch64 for phones; x86_64 for the emulator smoke test
+TARGET="${TARGET:-aarch64}"
+case "$TARGET" in aarch64) ABI=arm64-v8a ;; x86_64) ABI=x86_64 ;; *) echo "unsupported TARGET $TARGET"; exit 1 ;; esac
 cd "$(dirname "$0")/../app"
 
 [ -d src-tauri/gen/android ] || npx tauri android init --ci
@@ -22,7 +25,7 @@ cat > src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml <
 </resources>
 XML
 rm -rf "$icons"
-npx tauri android build --apk --target aarch64 --ci
+npx tauri android build --apk --target "$TARGET" --ci
 
 unsigned=$(find src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk' | head -n 1)
 [ -n "$unsigned" ] || { echo "::error::no release APK found"; exit 1; }
@@ -45,7 +48,7 @@ fi
 "$bt/apksigner" verify "$OUT"
 
 # The background worker loads liblts_app_lib.so and calls nativeScan via JNI – make sure both exist.
-unzip -p "$OUT" lib/arm64-v8a/liblts_app_lib.so > "$tmp/lib.so"
+unzip -p "$OUT" "lib/$ABI/liblts_app_lib.so" > "$tmp/lib.so"
 nm=$(ls "$NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-nm | head -n 1)
 "$nm" -D --defined-only "$tmp/lib.so" | grep -q Java_de_rammeng_lts_androidguard_LtsNative_nativeScan \
   || { echo "::error::JNI entry point nativeScan missing in liblts_app_lib.so"; exit 1; }

@@ -212,4 +212,12 @@ See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## License
 
-Not decided yet.
+**Source-available, free for private use** – [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+
+- ✅ Personal use, study, hobby projects and noncommercial organizations: free.
+- ✅ Changing and redistributing: allowed, if you keep the license and the `Required Notice:` lines
+  (credit to the original author).
+- 💼 Companies / commercial use: only with a separate license by agreement (e.g. revenue share) –
+  see [COMMERCIAL.md](COMMERCIAL.md).
+
+Copyright (c) 2026 Marvin Ramm.

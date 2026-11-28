@@ -25,3 +25,13 @@
 -keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
 # Plugin commands are looked up by name via reflection
 -keep class de.rammeng.lts.androidguard.** { *; }
+
+# WorkManager creates its Room database by class name (WorkDatabase_Impl). R8 renamed it,
+# which crashed the app at start-up in androidx.startup.InitializationProvider:
+# "Failed to create an instance of class androidx.work.impl.WorkDatabase".
+-keep class androidx.work.** { *; }
+-keep class androidx.room.** { *; }
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}

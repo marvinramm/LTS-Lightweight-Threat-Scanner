@@ -44,6 +44,12 @@ version in `tauri.conf.json` exists. If not, it creates the tag `v0.2.0` and bui
 | `LTS_<v>_android-arm64.apk` | Android app |
 | `ghcr.io/<owner>/lts:<v>` / `:latest` | Docker image of the CLI |
 
+## Android smoke test
+
+The [Android smoke test](../.github/workflows/android-smoke.yml) builds an x86_64 APK, installs it in emulators
+(Android 11 and 15), starts it twice and fails on any crash. Logcat and screenshots are uploaded as artifacts.
+Check that it is green before bumping the version.
+
 ## How updates reach users
 
 - **Desktop app:** checks `releases/latest/download/latest.json` 20 s after start and every 6 hours. If

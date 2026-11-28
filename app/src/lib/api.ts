@@ -127,6 +127,7 @@ export interface AndroidPermissions {
   allFiles: boolean;
   battery: boolean;
   location: boolean;
+  localNetwork: boolean;
 }
 
 export type WifiSecurity = 'open' | 'wep' | 'wpa' | 'wpa2' | 'wpa3' | 'owe' | 'enterprise' | 'unknown';
@@ -150,7 +151,7 @@ export interface NetDevice {
 }
 
 export interface NetReport {
-  lan: { interface: string; ip: string | null; prefix: number; gateway: string | null; gateway_mac: string | null; dns: string[]; wireless: boolean } | null;
+  lan: { interface: string; ip: string | null; prefix: number; gateway: string | null; gateway_mac: string | null; dns: string[]; wireless: boolean; blocked?: boolean } | null;
   wifi: { connected: WifiNetwork | null; nearby: WifiNetwork[]; note: string | null };
   devices: NetDevice[];
   findings: Finding[];
@@ -158,6 +159,50 @@ export interface NetReport {
   hosts_probed: number;
   duration_ms: number;
   timestamp_unix: number;
+}
+
+export interface Remote {
+  ip: string;
+  port: number;
+  host: string | null;
+  org: string | null;
+  scope: 'local' | 'lan' | 'internet';
+  service: string | null;
+  unusual: boolean;
+  count: number;
+}
+
+export interface ProgramConnections {
+  program: string;
+  pids: number[];
+  remotes: Remote[];
+  internet: number;
+  lan: number;
+}
+
+export interface ConnectionReport {
+  programs: ProgramConnections[];
+  total: number;
+  internet: number;
+  orgs: [string, number][];
+  timestamp_unix: number;
+  note: string | null;
+}
+
+export interface AppTraffic {
+  label: string;
+  package: string;
+  shared: boolean;
+  rxWifi: number;
+  txWifi: number;
+  rxMobile: number;
+  txMobile: number;
+}
+
+export interface Traffic {
+  permission: boolean;
+  hours: number;
+  apps: AppTraffic[];
 }
 
 export interface NetProgress {
@@ -260,6 +305,8 @@ export const api = {
   androidPermissions: () => backend.invoke<AndroidPermissions | null>('android_permissions'),
   runNetscan: () => backend.invoke<NetReport>('run_netscan'),
   cancelNetscan: () => backend.invoke<void>('cancel_netscan'),
+  listConnections: () => backend.invoke<ConnectionReport>('list_connections'),
+  appTraffic: () => backend.invoke<Traffic | null>('app_traffic'),
   lastNetscan: () => backend.invoke<NetReport | null>('get_last_netscan'),
-  requestPermission: (name: keyof AndroidPermissions | 'locationSettings') => backend.invoke<void>('request_permission', { name }),
+  requestPermission: (name: keyof AndroidPermissions | 'locationSettings' | 'usage') => backend.invoke<void>('request_permission', { name }),
 };

@@ -19,6 +19,7 @@
   const permList: { id: keyof AndroidPermissions; icon: string; title: string; text: string; optional: boolean }[] = [
     { id: 'notifications', icon: 'alert', title: 'Notifications', text: 'So LTS can warn you when a background scan finds something.', optional: false },
     { id: 'battery', icon: 'bolt', title: 'Background scans', text: 'Exempt LTS from battery optimisation so automatic scans run reliably.', optional: false },
+    { id: 'localNetwork', icon: 'router', title: 'Devices in your network', text: 'Needed for the network check: lets LTS connect to your router and devices to find open services.', optional: true },
     { id: 'location', icon: 'wifi', title: 'Location (Wi-Fi check)', text: 'Android only shows the Wi-Fi name, its encryption and nearby networks with location access. LTS never stores or sends your location.', optional: true },
     { id: 'allFiles', icon: 'folder', title: 'All files access', text: 'Only needed to also scan the Downloads folder (APK files, documents).', optional: true },
   ];

@@ -27,8 +27,19 @@
     wifi: 'M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19.5v.01',
     router: 'M4 14h16v6H4zM8 17h.01M12 17h.01M8 14l-2-8m10 8 2-8',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+    phone: 'M7 2h10v20H7zM11 18h2',
+    printer: 'M6 9V3h12v6M6 18H4v-7h16v7h-2M6 14h12v7H6z',
+    camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+    tv: 'M3 5h18v12H3zM8 21h8',
+    server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
+    pc: 'M3 4h18v12H3zM8 20h8M12 16v4',
+    globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20',
+    chip: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+    arrows: 'M7 17 17 7M9 7h8v8',
     key: 'M15 7a4 4 0 1 1-3.5 6L4 20.5V17h3v-3h3l1.5-1.5A4 4 0 0 1 15 7z',
   };
+  /** Raw 24×24 stroke paths, e.g. for drawing inside another SVG. */
+  export const iconPaths = paths;
 </script>
 
 <script lang="ts">

@@ -14,7 +14,7 @@ let settings: Settings = {
   notifications: true, schedule: { interval: 'weekly', kind: 'quick', hour: 12 }, yara: true, clamav_pattern_limit: 10000, onboarded: import.meta.env.VITE_MOCK_WELCOME !== '1',
 };
 let audit: AuditReport | null = null;
-const mockPerms = { notifications: false, battery: false, allFiles: false, location: false };
+const mockPerms = { notifications: false, battery: false, allFiles: false, location: false, localNetwork: false, usage: false };
 let lastScan: ScanSummary | null = null;
 let scanning = false;
 let paused = false;
@@ -144,6 +144,32 @@ export function installMock() {
         case 'get_last_audit': return r(audit);
         case 'get_last_netscan': return r(null);
         case 'cancel_netscan': return r(undefined);
+        case 'app_traffic': return r(String(import.meta.env.VITE_MOCK_PLATFORM).startsWith('android') ? (mockPerms.usage ? {
+          permission: true, hours: 24, apps: [
+            { label: 'YouTube', package: 'com.google.android.youtube', shared: false, rxWifi: 812_000_000, txWifi: 14_000_000, rxMobile: 120_000_000, txMobile: 3_000_000 },
+            { label: 'WhatsApp', package: 'com.whatsapp', shared: false, rxWifi: 64_000_000, txWifi: 22_000_000, rxMobile: 9_000_000, txMobile: 4_000_000 },
+            { label: 'Android system', package: '', shared: true, rxWifi: 41_000_000, txWifi: 6_000_000, rxMobile: 0, txMobile: 0 },
+            { label: 'Chrome', package: 'com.android.chrome', shared: false, rxWifi: 33_000_000, txWifi: 2_100_000, rxMobile: 0, txMobile: 0 },
+            { label: 'Taschenlampe Pro', package: 'com.flash.light.pro', shared: false, rxWifi: 1_200_000, txWifi: 8_400_000, rxMobile: 0, txMobile: 900_000 },
+          ] } : { permission: false, hours: 24, apps: [] }) : null);
+        case 'list_connections': return r({
+          total: 23, internet: 19, timestamp_unix: now(), note: null,
+          orgs: [['Google', 7], ['Microsoft', 5], ['Cloudflare', 3], ['?', 2], ['Amazon AWS', 2]],
+          programs: [
+            { program: 'chrome.exe', pids: [4120], internet: 9, lan: 0, remotes: [
+              { ip: '142.250.185.78', port: 443, host: 'fra16s52-in-f14.1e100.net', org: 'Google', scope: 'internet', service: 'HTTPS', unusual: false, count: 4 },
+              { ip: '104.16.132.229', port: 443, host: null, org: null, scope: 'internet', service: 'HTTPS', unusual: false, count: 3 },
+              { ip: '52.84.150.11', port: 443, host: 'server-52-84-150-11.fra56.r.cloudfront.net', org: 'Amazon CloudFront', scope: 'internet', service: 'HTTPS', unusual: false, count: 2 } ] },
+            { program: 'OneDrive.exe', pids: [7788], internet: 5, lan: 0, remotes: [
+              { ip: '13.107.42.12', port: 443, host: 'onedrive.live.com', org: 'Microsoft', scope: 'internet', service: 'HTTPS', unusual: false, count: 5 } ] },
+            { program: 'svch0st.exe', pids: [9932], internet: 1, lan: 0, remotes: [
+              { ip: '185.220.101.4', port: 4444, host: null, org: null, scope: 'internet', service: null, unusual: true, count: 1 } ] },
+            { program: 'Spotify.exe', pids: [5012], internet: 4, lan: 1, remotes: [
+              { ip: '35.186.224.25', port: 443, host: 'ap-gew4.spotify.com', org: 'Spotify', scope: 'internet', service: 'HTTPS', unusual: false, count: 4 },
+              { ip: '192.168.178.40', port: 8009, host: 'sonos-kueche', org: null, scope: 'lan', service: null, unusual: false, count: 1 } ] },
+            { program: 'svchost.exe', pids: [1204], internet: 0, lan: 2, remotes: [
+              { ip: '192.168.178.1', port: 53, host: 'fritz.box', org: null, scope: 'lan', service: 'DNS', unusual: false, count: 2 } ] },
+          ] });
         case 'run_netscan': return r(await netscan());
         case 'run_audit': audit = auditReport(); return r(audit);
         case 'start_scan': runScan(args.kind); return r(undefined);
@@ -156,7 +182,7 @@ export function installMock() {
         case 'get_app_update': return r(null);
         case 'get_current_scan': return r(null);
         case 'android_permissions': return r(String(import.meta.env.VITE_MOCK_PLATFORM).startsWith('android') ? { ...mockPerms } : null);
-        case 'request_permission': mockPerms[args.name as keyof typeof mockPerms] = true; return r(undefined);
+        case 'request_permission': mockPerms[args.name as keyof typeof mockPerms] = true; setTimeout(() => document.dispatchEvent(new Event('visibilitychange')), 100); return r(undefined);
         case 'uninstall_app': return r(undefined);
         case 'list_autostart': return r([
           { location: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', name: 'WinUpdateHelper', command: 'powershell.exe -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBi', files: [], suspicious: ['encoded-powershell', 'hidden-window'] },
@@ -174,6 +200,7 @@ export function installMock() {
           return r(undefined);
         case 'get_paths': return r({ data_dir: 'C:\\Users\\Max\\AppData\\Local\\LTS', feeds_dir: 'C:\\Users\\Max\\AppData\\Local\\LTS\\feeds', quick_scan: [], full_scan: ['C:\\'] });
         case 'update_db':
+          if (import.meta.env.VITE_MOCK_UPDATE_WARN === '1') { setTimeout(() => emit('update-done', { info: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now(), file_size: 40_640_212 }, yara_rules: 3412, errors: ['MalwareBazaar: no abuse.ch Auth-Key configured – add a free key in the settings to download the full database'], sources: [] }), 800); return r(undefined); }
           setTimeout(() => emit('update-progress', { phase: 'download', source: 'MalwareBazaar (48 h)', bytes: 1_400_000 }), 300);
           setTimeout(() => emit('update-progress', { phase: 'build' }), 1500);
           setTimeout(() => emit('update-done', { info: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now(), file_size: 40_640_212 }, errors: [], sources: [{ source: 'bazaar_full_sha256.zip', sha256: 1_083_520, md5: 0, skipped_lines: 9 }, { source: 'bazaar_recent_sha256.txt', sha256: 691, md5: 0, skipped_lines: 9 }] }), 2600);

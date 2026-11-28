@@ -15,6 +15,7 @@ pub mod autostart;
 pub mod cache;
 pub mod clamav;
 pub mod config;
+pub mod connections;
 pub mod db;
 pub mod heuristics;
 pub mod history;

@@ -72,6 +72,8 @@ pub struct Permissions {
     pub battery: bool,
     /// Location access – Android only reveals Wi-Fi names and nearby networks with it.
     pub location: bool,
+    /// Access to devices in the local network (Android 17+).
+    pub local_network: bool,
 }
 
 /// One Wi-Fi network as reported by `WifiManager`.
@@ -89,6 +91,33 @@ pub struct WifiNet {
     pub frequency: u32,
 }
 
+/// Data usage of one app (bytes).
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppTraffic {
+    pub label: String,
+    pub package: String,
+    /// The uid is shared by several packages.
+    pub shared: bool,
+    pub rx_wifi: u64,
+    pub tx_wifi: u64,
+    pub rx_mobile: u64,
+    pub tx_mobile: u64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Traffic {
+    /// Usage access granted?
+    pub permission: bool,
+    pub hours: u64,
+    pub apps: Vec<AppTraffic>,
+}
+
+fn yes() -> bool {
+    true
+}
+
 /// Active network and Wi-Fi state.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -101,6 +130,9 @@ pub struct WifiState {
     pub dns: Vec<String>,
     pub location_permission: bool,
     pub location_enabled: bool,
+    /// `false` = Android 17+ blocks connections into the local network.
+    #[serde(default = "yes")]
+    pub local_network: bool,
     pub connected: Option<WifiNet>,
     pub nearby: Vec<WifiNet>,
 }
@@ -183,7 +215,7 @@ impl<R: Runtime> AndroidGuard<R> {
             Ok(self.handle.run_mobile_plugin("permissions", ())?)
         }
         #[cfg(not(target_os = "android"))]
-        Ok(Permissions { notifications: true, all_files: true, battery: true, location: true })
+        Ok(Permissions { notifications: true, all_files: true, battery: true, location: true, local_network: true })
     }
 
     /// Network and Wi-Fi state (blocking – call off the main thread).
@@ -196,7 +228,17 @@ impl<R: Runtime> AndroidGuard<R> {
         Ok(WifiState::default())
     }
 
-    /// `notifications`, `allFiles`, `battery`, `location` or `locationSettings`.
+    /// Data usage per app over the last 24 hours (blocking – call off the main thread).
+    pub fn traffic(&self) -> Result<Traffic> {
+        #[cfg(target_os = "android")]
+        {
+            Ok(self.handle.run_mobile_plugin("traffic", ())?)
+        }
+        #[cfg(not(target_os = "android"))]
+        Ok(Traffic::default())
+    }
+
+    /// `notifications`, `allFiles`, `battery`, `location`, `locationSettings`, `localNetwork` or `usage`.
     pub fn request_permission(&self, name: &str) -> Result<()> {
         #[cfg(target_os = "android")]
         {

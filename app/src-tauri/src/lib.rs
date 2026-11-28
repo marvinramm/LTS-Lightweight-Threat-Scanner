@@ -361,6 +361,26 @@ async fn run_netscan(app: AppHandle) -> CmdResult<NetReport> {
     Ok(report)
 }
 
+/// Desktop: current connections per program ("where does my data go").
+#[tauri::command]
+async fn list_connections() -> CmdResult<lts_core::connections::ConnectionReport> {
+    tauri::async_runtime::spawn_blocking(lts_core::connections::list).await.map_err(err)
+}
+
+/// Android: data usage per app (the connection table isn't readable for apps there).
+#[tauri::command(async)]
+#[allow(unused_variables)]
+fn app_traffic(app: AppHandle) -> CmdResult<Option<serde_json::Value>> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_android_guard::AndroidGuardExt;
+        let t = app.android_guard().traffic().map_err(err)?;
+        serde_json::to_value(t).map(Some).map_err(err)
+    }
+    #[cfg(not(target_os = "android"))]
+    Ok(None)
+}
+
 #[tauri::command]
 fn cancel_netscan(state: State<'_, AppState>) {
     if let Some(c) = state.netscan.lock().ok().and_then(|g| g.clone()) {
@@ -709,6 +729,8 @@ pub fn run() {
             get_last_audit,
             run_netscan,
             cancel_netscan,
+            list_connections,
+            app_traffic,
             get_last_netscan,
             list_autostart,
             update_db,

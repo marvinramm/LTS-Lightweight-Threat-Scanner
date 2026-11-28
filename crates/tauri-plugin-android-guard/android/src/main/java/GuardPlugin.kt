@@ -2,7 +2,10 @@ package de.rammeng.lts.androidguard
 
 import android.Manifest
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.KeyguardManager
+import android.app.usage.NetworkStats
+import android.app.usage.NetworkStatsManager
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
@@ -17,6 +20,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -58,6 +62,8 @@ private val SENSITIVE = setOf(
     "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.REQUEST_INSTALL_PACKAGES",
     "android.permission.BODY_SENSORS"
 )
+
+private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 @TauriPlugin
 class GuardPlugin(private val activity: Activity) : Plugin(activity) {
@@ -119,8 +125,98 @@ class GuardPlugin(private val activity: Activity) : Plugin(activity) {
         val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
         o.put("battery", power.isIgnoringBatteryOptimizations(activity.packageName))
         o.put("location", hasLocation())
+        o.put("localNetwork", hasLocalNetwork())
         invoke.resolve(o)
     }
+
+    private fun hasUsageAccess(): Boolean {
+        val ops = activity.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        @Suppress("DEPRECATION")
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), activity.packageName)
+        } else {
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), activity.packageName)
+        }
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    /**
+     * Data sent and received per app in the last [hours] hours, split into Wi-Fi and mobile data.
+     * Android doesn't let apps see other apps' connections, but the per-app traffic statistics are
+     * available with usage access.
+     */
+    @Command
+    fun traffic(invoke: Invoke) {
+        Thread {
+            try {
+                invoke.resolve(trafficInfo(24))
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "reading traffic statistics failed")
+            }
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun trafficInfo(hours: Long): JSObject {
+        val o = JSObject()
+        val allowed = hasUsageAccess()
+        o.put("permission", allowed)
+        o.put("hours", hours)
+        val apps = JSArray()
+        o.put("apps", apps)
+        if (!allowed) return o
+        val nsm = activity.getSystemService(Context.NETWORK_STATS_SERVICE) as NetworkStatsManager
+        val end = System.currentTimeMillis()
+        val start = end - hours * 3600_000L
+        // uid -> [rx wifi, tx wifi, rx mobile, tx mobile]
+        val per = HashMap<Int, LongArray>()
+        for ((type, idx) in listOf(ConnectivityManager.TYPE_WIFI to 0, ConnectivityManager.TYPE_MOBILE to 2)) {
+            try {
+                val stats = nsm.querySummary(type, null, start, end)
+                val b = NetworkStats.Bucket()
+                while (stats.hasNextBucket()) {
+                    stats.getNextBucket(b)
+                    val a = per.getOrPut(b.uid) { LongArray(4) }
+                    a[idx] += b.rxBytes
+                    a[idx + 1] += b.txBytes
+                }
+                stats.close()
+            } catch (_: Exception) {
+            }
+        }
+        val pm = activity.packageManager
+        for ((uid, a) in per) {
+            if (a.sum() == 0L) continue
+            val pkgs = pm.getPackagesForUid(uid)
+            val pkg = pkgs?.firstOrNull() ?: ""
+            val label = when {
+                uid == NetworkStats.Bucket.UID_REMOVED -> "Removed apps"
+                uid == NetworkStats.Bucket.UID_TETHERING -> "Hotspot / tethering"
+                uid == Process.SYSTEM_UID || uid == 0 -> "Android system"
+                pkg.isEmpty() -> "uid $uid"
+                else -> try {
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                } catch (_: Exception) {
+                    pkg
+                }
+            }
+            val e = JSObject()
+            e.put("label", label)
+            e.put("package", pkg)
+            e.put("shared", (pkgs?.size ?: 0) > 1)
+            e.put("rxWifi", a[0])
+            e.put("txWifi", a[1])
+            e.put("rxMobile", a[2])
+            e.put("txMobile", a[3])
+            apps.put(e)
+        }
+        return o
+    }
+
+    /** Android 17+ blocks connections to the local network for apps without this permission. */
+    private fun hasLocalNetwork(): Boolean =
+        Build.VERSION.SDK_INT < 37 ||
+            ContextCompat.checkSelfPermission(activity, LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
     private fun hasLocation(): Boolean =
         ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -165,6 +261,7 @@ class GuardPlugin(private val activity: Activity) : Plugin(activity) {
             (activity.getSystemService(Context.LOCATION_SERVICE) as LocationManager).isLocationEnabled
         } else true
         o.put("locationPermission", hasLocation())
+        o.put("localNetwork", hasLocalNetwork())
         o.put("locationEnabled", locationOn)
 
         val wm = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -221,6 +318,14 @@ class GuardPlugin(private val activity: Activity) : Plugin(activity) {
                 activity, arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 4713
             )
             "locationSettings" -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            "usage" -> try {
+                open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$pkg")))
+            } catch (_: Exception) {
+                open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+            "localNetwork" -> if (Build.VERSION.SDK_INT >= 37) {
+                ActivityCompat.requestPermissions(activity, arrayOf(LOCAL_NETWORK), 4714)
+            }
             else -> {
                 invoke.reject("unknown permission")
                 return

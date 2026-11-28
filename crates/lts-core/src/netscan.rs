@@ -28,6 +28,9 @@ pub struct LocalNet {
     pub gateway_mac: Option<String>,
     pub dns: Vec<IpAddr>,
     pub wireless: bool,
+    /// The OS denies this app access to the local network (Android 17+ without permission).
+    #[serde(default)]
+    pub blocked: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,7 +106,11 @@ pub struct NetProgress {
 }
 
 /// Ports used to find devices (phase 1).
+#[cfg(not(target_os = "android"))]
 const DISCOVERY_PORTS: &[u16] = &[80, 443, 22, 445, 62078];
+/// Android can't read the ARP table, so more ports are tried to find silent devices.
+#[cfg(target_os = "android")]
+const DISCOVERY_PORTS: &[u16] = &[80, 443, 22, 445, 62078, 8080, 139, 53, 5000, 8443, 3306, 9100, 554, 1883, 7000, 8008, 5900];
 /// Services checked on every device found (phase 2).
 const SERVICES: &[(u16, &str)] = &[
     (21, "FTP"), (22, "SSH"), (23, "Telnet"), (25, "SMTP"), (53, "DNS"), (80, "HTTP"), (139, "NetBIOS"),
@@ -131,6 +138,7 @@ pub fn local_net() -> Option<LocalNet> {
             gateway_mac: mac.map(|m| m.to_lowercase()),
             dns: iface.dns_servers.clone(),
             wireless: matches!(iface.if_type, netdev::interface::types::InterfaceType::Wireless80211),
+            blocked: false,
         })
     }
     #[cfg(target_os = "android")]
@@ -186,6 +194,55 @@ fn parallel<T: Sync, R: Send>(items: &[T], control: &ScanControl, f: impl Fn(&T)
         }
     });
     out.into_inner().unwrap()
+}
+
+/// Ping sweep with an unprivileged ICMP socket (Linux/Android "ping sockets", no root needed).
+/// Returns an empty set where the system doesn't allow it.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn icmp_sweep(hosts: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: a fresh socket descriptor is handed to UdpSocket, which owns and closes it.
+    let sock = unsafe {
+        let fd = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, libc::IPPROTO_ICMP);
+        if fd < 0 {
+            return Vec::new();
+        }
+        UdpSocket::from_raw_fd(fd)
+    };
+    let _ = sock.set_read_timeout(Some(Duration::from_millis(150)));
+    let want: HashSet<Ipv4Addr> = hosts.iter().copied().collect();
+    let mut found = HashSet::new();
+    let mut buf = [0u8; 256];
+    let mut drain = |sock: &UdpSocket, found: &mut HashSet<Ipv4Addr>| {
+        while let Ok((n, SocketAddr::V4(from))) = sock.recv_from(&mut buf) {
+            // type 0 = echo reply (the kernel strips the IP header on ping sockets)
+            if n >= 8 && buf[0] == 0 && want.contains(from.ip()) {
+                found.insert(*from.ip());
+            }
+        }
+    };
+    for (i, ip) in hosts.iter().enumerate() {
+        // echo request: type 8, code 0; the kernel sets the identifier and the checksum
+        let seq = (i as u16).to_be_bytes();
+        let pkt = [8u8, 0, 0, 0, 0, 0, seq[0], seq[1], b'L', b'T', b'S', 0];
+        if sock.send_to(&pkt, SocketAddr::new(IpAddr::V4(*ip), 0)).is_err() {
+            continue;
+        }
+        // small pause so the network (and the router) isn't flooded
+        if i % 32 == 31 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    let end = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < end {
+        drain(&sock, &mut found);
+    }
+    found.into_iter().collect()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn icmp_sweep(_hosts: &[Ipv4Addr]) -> Vec<Ipv4Addr> {
+    Vec::new()
 }
 
 /// UPnP/SSDP discovery: who answers on the multicast group (routers with IGD, TVs, NAS …)?
@@ -266,6 +323,7 @@ pub fn scan(l: Lang, lan: Option<LocalNet>, wifi: WifiInfo, control: &ScanContro
         let found = AtomicUsize::new(0);
         let (alive, upnp) = std::thread::scope(|s| {
             let upnp = s.spawn(ssdp);
+            let pinged = s.spawn(|| icmp_sweep(&hosts));
             let alive: Vec<Ipv4Addr> = parallel(
                 &jobs,
                 control,
@@ -282,6 +340,8 @@ pub fn scan(l: Lang, lan: Option<LocalNet>, wifi: WifiInfo, control: &ScanContro
                 found.fetch_add(1, Ordering::Relaxed);
             })
             .collect();
+            let mut alive = alive;
+            alive.extend(pinged.join().unwrap_or_default());
             (alive, upnp.join().unwrap_or_default())
         });
         // the probes filled the ARP cache – it also reveals devices that block every port
@@ -441,6 +501,12 @@ pub fn lan_findings(l: Lang, lan: Option<&LocalNet>, devices: &[Device]) -> Vec<
     let cat = tr!(l, "Network", "Netzwerk");
     let mut out = Vec::new();
     let Some(lan) = lan else { return out };
+    if lan.blocked {
+        out.push(Finding::new("lan-blocked", cat, tr!(l, "Access to the local network not allowed", "Zugriff auf das lokale Netzwerk nicht erlaubt"), Status::Warn, Severity::Info,
+            tr!(l, "Android blocks connections to devices in your network until you allow it – devices and services can't be checked.",
+                   "Android blockiert Verbindungen zu Geräten im Netzwerk, bis du es erlaubst – Geräte und Dienste können nicht geprüft werden."))
+            .fix(tr!(l, "Tap \"Allow\" on the network page (permission \"Nearby devices\").", "Auf der Netzwerk-Seite auf „Erlauben“ tippen (Berechtigung „Geräte in der Nähe“).")));
+    }
     let label = |d: &Device| match &d.hostname {
         Some(h) => format!("{} ({})", h, d.ip),
         None => d.ip.to_string(),
@@ -763,6 +829,14 @@ mod tests {
         } else {
             assert_eq!(closed, Some(false));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ping_sweep_localhost() {
+        // only where unprivileged ping sockets are allowed (net.ipv4.ping_group_range)
+        let r = icmp_sweep(&[Ipv4Addr::LOCALHOST]);
+        assert!(r.is_empty() || r == [Ipv4Addr::LOCALHOST]);
     }
 
     #[cfg(target_os = "linux")]

@@ -276,6 +276,7 @@ pub fn network(app: &AppHandle, l: Lang) -> (Option<lts_core::netscan::LocalNet>
         gateway_mac: None,
         dns: s.dns.iter().filter_map(|d| d.parse().ok()).collect(),
         wireless: s.wireless,
+        blocked: !s.local_network,
     });
     // dBm → 0–100 % (as Windows does: -100 dBm = 0 %, -50 dBm = 100 %)
     let quality = |rssi: i32| ((rssi + 100) * 2).clamp(0, 100) as u8;

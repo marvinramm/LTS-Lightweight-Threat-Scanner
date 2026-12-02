@@ -8,6 +8,10 @@
 Windows · Linux · Android · servers & NAS
 
 [![CI](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/marvinramm/LTS-Lightweight-Threat-Scanner)](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/releases/latest)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
+
+**[⬇ Download](https://github.com/marvinramm/LTS-Lightweight-Threat-Scanner/releases/latest)** · [Server & NAS](docs/SERVER.md) · [Unraid](docs/UNRAID.md) · [Security policy](SECURITY.md)
 
 </div>
 

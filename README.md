@@ -233,15 +233,16 @@ See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## License
 
-**Source-available, free for private use** – [PolyForm Noncommercial License 1.0.0](LICENSE.md).
+LTS is **source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md).
 
-- ✅ Personal use, study, hobby projects and noncommercial organizations: free.
-- ✅ Changing and redistributing: allowed, if you keep the license and the `Required Notice:` lines
-  (credit to the original author).
-- 💼 Companies / commercial use: only with a separate license by agreement (e.g. revenue share) –
-  see [COMMERCIAL.md](COMMERCIAL.md).
+| | |
+|---|---|
+| ✅ Private use, study and hobby projects | free |
+| ✅ Modifying and redistributing it for noncommercial purposes | free, as long as the license and the `Required Notice:` lines (credit to the original author) are kept |
+| ✅ Use by noncommercial organizations (schools, charities, public institutions) | free |
+| 💼 **Commercial use** (use in or by companies, selling, paid services) | **only with a prior agreement**, e.g. a license fee or revenue share. See [COMMERCIAL.md](COMMERCIAL.md) |
 
-Copyright (c) 2026 Marvin Ramm.
+Copyright © 2026 Marvin Ramm
 
 Third-party data: IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0, downloaded at runtime);
 world map from [Natural Earth](https://www.naturalearthdata.com) (public domain).

@@ -435,6 +435,7 @@ const de: Record<string, string> = {
   'About LTS': 'Über LTS',
   'All rights reserved.': 'Alle Rechte vorbehalten.',
   License: 'Lizenz',
+  'Open-source licenses': 'Open-Source-Lizenzen',
   'free for private use; changes may be shared if the author is credited. Commercial use only with a separate license by agreement with the author.':
     'kostenlos für private Nutzung; Änderungen dürfen mit Nennung des Urhebers veröffentlicht werden. Kommerzielle Nutzung nur mit gesonderter Lizenz nach Absprache mit dem Urheber.',
   // network check

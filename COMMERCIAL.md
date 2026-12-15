@@ -11,6 +11,11 @@ keep the license and the `Required Notice:` lines – i.e. you credit the origin
 product or service, or offering it as a service – need a separate commercial license. Terms (such as a
 share of the revenue made with LTS) are agreed individually.
 
+**Threat data is not part of the license.** LTS downloads signatures and rules from third parties, and their terms
+apply to you directly. In particular, [abuse.ch](https://abuse.ch/terms-of-use/) (MalwareBazaar) offers its data free
+of charge for noncommercial use only; companies may need their own subscription. The rules in YARA Forge and the ClamAV
+signatures come under different licenses. Please check these terms before you use LTS commercially, or turn the sources off.
+
 To ask for a commercial license, open an issue in this repository or contact
 [@marvinramm](https://github.com/marvinramm) on GitHub.
 

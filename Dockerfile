@@ -9,6 +9,7 @@ RUN apk add --no-cache ca-certificates
 FROM scratch
 COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY lts-linux-x86_64 /lts
+COPY LICENSE.md app/src/assets/third-party-notices.txt /licenses/
 ENV LTS_DATA_DIR=/data \
     HOME=/data \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt

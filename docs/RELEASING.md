@@ -25,6 +25,8 @@ signed APK can't update it in place (uninstall once). Without the Tauri secrets 
 
 ## Publishing a release
 
+If dependencies changed, update the license list first: `python scripts/third-party-notices.py`.
+
 ```bash
 scripts/bump-version.sh 0.2.0
 git commit -am "Release v0.2.0"

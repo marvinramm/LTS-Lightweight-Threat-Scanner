@@ -4,6 +4,7 @@
   import { app, checkAppUpdate, installAppUpdate, platform, saveSettings } from '../lib/store.svelte';
   import { profileLabel } from '../lib/format';
   import { t } from '../lib/i18n.svelte';
+  import notices from '../assets/third-party-notices.txt?raw';
   import type { LangPref, Profile, Settings } from '../lib/api';
 
   // local working copy, saved explicitly
@@ -233,6 +234,10 @@
           <p class="faint small mono selectable">github.com/marvinramm/LTS-Lightweight-Threat-Scanner</p>
         </div>
       </div>
+      <details class="notices">
+        <summary>{t('Open-source licenses')}</summary>
+        <pre class="faint small selectable">{notices}</pre>
+      </details>
     </section>
   </div>
 {/if}
@@ -244,6 +249,9 @@
   .field { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 0; border-top: 1px solid var(--border); }
   .field.col { flex-direction: column; align-items: stretch; gap: 10px; }
   .num .input { width: 110px; }
+  .notices { padding: 14px 0; border-top: 1px solid var(--border); }
+  .notices summary { cursor: pointer; }
+  .notices pre { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .ex { padding: 6px 10px; background: var(--bg-2); border-radius: 8px; color: var(--text-2); }
   .sched { flex-wrap: wrap; justify-content: flex-end; }
 

@@ -134,7 +134,7 @@ jobs:
           ./lts-linux-x86_64 --version
           file lts-linux-x86_64 | grep -q "static" || { echo "::error::binary is not static"; exit 1; }
           sha256sum lts-linux-x86_64 | cut -d' ' -f1 > lts-linux-x86_64.sha256
-          gh release upload "$TAG" lts-linux-x86_64 lts-linux-x86_64.sha256 --clobber
+          gh release upload "$TAG" lts-linux-x86_64 lts-linux-x86_64.sha256 app/src/assets/third-party-notices.txt --clobber
 
       - name: Docker image (ghcr.io)
         env:

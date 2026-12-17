@@ -17,13 +17,9 @@ cd "$(dirname "$0")/../app"
 icons=$(mktemp -d)
 npx tauri icon src-tauri/icons/app-icon.png -o "$icons" > /dev/null
 cp -r "$icons"/android/. src-tauri/gen/android/app/src/main/res/
-# dark background behind the adaptive icon (matches the logo)
-cat > src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml <<'XML'
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-  <color name="ic_launcher_background">#0B1324</color>
-</resources>
-XML
+# adaptive icon as vectors (gradient background, glyph, themed icon), same style as the other apps
+rm -f src-tauri/gen/android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
+cp -r src-tauri/android-icon/. src-tauri/gen/android/app/src/main/res/
 rm -rf "$icons"
 npx tauri android build --apk --target "$TARGET" --ci
 

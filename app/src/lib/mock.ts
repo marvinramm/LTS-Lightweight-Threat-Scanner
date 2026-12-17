@@ -144,7 +144,7 @@ export function installMock() {
       const r = (v: unknown) => v as T;
       switch (cmd) {
         case 'get_overview':
-          return r({ version: '0.6.1', platform: import.meta.env.VITE_MOCK_PLATFORM || 'windows x86_64', db: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now() - 5400, file_size: 40_640_212 }, yara: { rules: 3412, skipped: 37, compiled_unix: now() - 5400 }, last_scan: lastScan, audit_score: audit?.score ?? null, audit_issues: audit ? audit.findings.filter((f) => f.status === 'fail' || f.status === 'warn').length : null, quarantine_count: quarantine.length, scanning, updating: false });
+          return r({ version: '0.6.3', platform: import.meta.env.VITE_MOCK_PLATFORM || 'windows x86_64', db: { sha256_count: 1_084_211, md5_count: 0, names_count: 1, created_unix: now() - 5400, file_size: 40_640_212 }, yara: { rules: 3412, skipped: 37, compiled_unix: now() - 5400 }, last_scan: lastScan, audit_score: audit?.score ?? null, audit_issues: audit ? audit.findings.filter((f) => f.status === 'fail' || f.status === 'warn').length : null, quarantine_count: quarantine.length, scanning, updating: false });
         case 'get_settings': return r(structuredClone(settings));
         case 'save_settings': settings = args.settings; return r(undefined);
         case 'get_last_audit': return r(audit);

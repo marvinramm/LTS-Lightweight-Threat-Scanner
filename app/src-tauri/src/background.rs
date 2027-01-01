@@ -154,9 +154,22 @@ struct AppUpdateProgress {
     total: Option<u64>,
 }
 
+/// Can LTS replace itself? Not when it comes from the read-only Nix store: there the
+/// system configuration decides which version is installed.
+pub fn can_self_update() -> bool {
+    std::env::current_exe().map_or(true, |exe| !in_nix_store(&exe))
+}
+
+fn in_nix_store(exe: &std::path::Path) -> bool {
+    exe.starts_with("/nix/store")
+}
+
 /// Ask GitHub Releases (`latest.json`) whether a newer, signed version exists.
 #[cfg(desktop)]
 async fn find_app_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    if !can_self_update() {
+        return Ok(None);
+    }
     app.updater().map_err(err)?.check().await.map_err(err)
 }
 
@@ -249,6 +262,9 @@ pub fn get_app_update(state: State<'_, AppState>) -> Option<AppUpdate> {
 /// automatically if enabled – but never in the middle of a scan or DB update.
 #[cfg(desktop)]
 pub fn spawn_app_update_loop(app: &AppHandle) {
+    if !can_self_update() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
@@ -274,6 +290,13 @@ pub fn spawn_app_update_loop(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nix_store_is_read_only() {
+        assert!(in_nix_store("/nix/store/abc-lts-0.6.5/bin/.lts-app-wrapped".as_ref()));
+        assert!(!in_nix_store("/usr/bin/lts-app".as_ref()));
+        assert!(!in_nix_store("/home/max/nix/store/LTS.AppImage".as_ref()));
+    }
 
     #[test]
     fn schedule_due() {

@@ -101,6 +101,7 @@ struct Overview {
     quarantine_count: usize,
     scanning: bool,
     updating: bool,
+    self_update: bool,
 }
 
 #[tauri::command]
@@ -119,6 +120,7 @@ fn get_overview(state: State<'_, AppState>) -> Overview {
         quarantine_count: state.quarantine().list().len(),
         scanning: state.is_scanning(),
         updating: state.updating.load(Ordering::Relaxed),
+        self_update: background::can_self_update(),
     }
 }
 

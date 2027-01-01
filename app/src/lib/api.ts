@@ -88,6 +88,7 @@ export interface Overview {
   quarantine_count: number;
   scanning: boolean;
   updating: boolean;
+  self_update: boolean; // false: the system installs updates (NixOS)
 }
 
 export interface QuarantineItem {

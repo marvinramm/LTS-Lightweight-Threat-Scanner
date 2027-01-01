@@ -368,6 +368,7 @@ const de: Record<string, string> = {
   'Checked automatically at start-up and every 6 hours.': 'Wird beim Start und alle 6 Stunden automatisch geprüft.',
   'Installing …': 'Installiere …',
   'Check for updates': 'Nach Updates suchen',
+  'Updates come with your system (NixOS).': 'Updates kommen mit dem System (NixOS).',
   'Install updates automatically': 'Updates automatisch installieren',
   'New releases are downloaded, verified by signature and installed – never during a running scan.':
     'Neue Versionen werden heruntergeladen, per Signatur geprüft und installiert – nie während eines Scans.',

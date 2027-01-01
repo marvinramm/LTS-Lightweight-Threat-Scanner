@@ -12,6 +12,7 @@
   $effect(() => {
     if (!s && app.settings) s = structuredClone($state.snapshot(app.settings));
   });
+  const managed = $derived(app.overview?.self_update === false); // NixOS: the system installs updates
   const dirty = $derived(JSON.stringify(s) !== JSON.stringify(app.settings));
 
   async function addExclude() {
@@ -169,7 +170,9 @@
         <div>
           <h3>LTS {app.overview?.version ?? ''}</h3>
           <p class="faint small">
-            {#if app.appUpdate.available}
+            {#if managed}
+              {t('Updates come with your system (NixOS).')}
+            {:else if app.appUpdate.available}
               {t('Version {v} is available.', { v: app.appUpdate.available.version })}
             {:else if app.appUpdate.error}
               {t('Check failed: {e}', { e: app.appUpdate.error })}
@@ -180,7 +183,8 @@
             {/if}
           </p>
         </div>
-        {#if app.appUpdate.available}
+        {#if managed}
+        {:else if app.appUpdate.available}
           <button class="btn primary" onclick={installAppUpdate} disabled={app.appUpdate.installing || app.scan.running}>
             {#if app.appUpdate.installing}<span class="spinner"></span> {t('Installing …')}{:else}<Icon name="download" /> {t('Install & restart')}{/if}
           </button>
@@ -190,10 +194,12 @@
           </button>
         {/if}
       </div>
+      {#if !managed}
       <div class="field">
         <div><h3>{t('Install updates automatically')}</h3><p class="faint small">{t('New releases are downloaded, verified by signature and installed – never during a running scan.')}</p></div>
         <label class="switch"><input type="checkbox" bind:checked={s.auto_install_updates} /><span></span></label>
       </div>
+      {/if}
     </section>
     {/if}
 
